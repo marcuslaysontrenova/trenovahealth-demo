@@ -1,0 +1,860 @@
+"""Local-only synthetic-data booking starter. Never expose this demo to the internet."""
+import hashlib, hmac, os, re, secrets, sqlite3, time, uuid
+from datetime import datetime, timedelta, timezone
+from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import Path as PathParam
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+# A01: one database per checkout, wherever the server is started from (was relative to the working directory).
+REPO_ROOT=Path(__file__).resolve().parent.parent
+DB=Path(os.environ.get("TRENOVAHEALTH_DEMO_DB") or REPO_ROOT/"demo.sqlite3")
+DEMO = {
+    "patient-a": ("patient","p-a",None),
+    "patient-b": ("patient","p-b",None),
+    "staff-north": ("staff","s-north","north"),
+    "staff-central": ("staff","s-central","central"),
+    "admin-north": ("admin","a-north","north"),        # contract §10.1: hospital roster admins
+    "admin-central": ("admin","a-central","central"),
+}
+SPECIALTIES=("Cardiology","Dermatology","Family Medicine","General Surgery","Internal Medicine","Neurology",
+             "Obstetrics and Gynecology","Ophthalmology","Orthopedics","Otorhinolaryngology","Pediatrics","Psychiatry")
+HOLD_TTL=120
+MAX_ACTIVE_PER_PATIENT=2  # contract §3 (TH-D2-C3): held + confirmed per patient
+HOLD_COOLDOWN=600         # contract §3.1 (#43): window for counting a patient's released holds on one slot
+RETRIES_PER_SLOT=1        # contract §3.1: one immediate re-hold after a release is allowed (slow, genuine patient)
+MAX_RELEASED_PER_HOUR=6   # contract §3.1 (#43): released (expired/cancelled, never confirmed) holds per hour
+STALE_AFTER=86400
+MANILA=timezone(timedelta(hours=8))   # Asia/Manila has no DST
+MAX_AHEAD=90*86400                  # contract §9.1: starts_at at most 90 days ahead
+# ---- Identity (contract §2, A13, #37). The server derives who you are from a session it issued.
+SESSION_COOKIE="th_session"
+SESSION_TTL=3600            # §2.2: absolute lifetime; no sliding renewal
+SIGNIN_MAX_FAILS=5          # §2.3: failed passcodes per persona per window (hosted mode)
+SIGNIN_WINDOW=900
+API_DOCS=frozenset({"/docs","/redoc","/openapi.json","/docs/oauth2-redirect"})
+BOOKING_ROLES=("patient","staff")
+# §2.7: the only booking fields a non-patient may receive. An allow-list, so a new column is private by default.
+STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label")   # allow-list: a new role gets no booking access until it is added here
+def auth_mode():
+    """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
+    m=os.environ.get("TRENOVAHEALTH_AUTH_MODE","local").strip().lower()
+    return "local" if m=="local" else "hosted"
+def token_hash(token): return hashlib.sha256(token.encode()).hexdigest()
+def passcode_ok(passcode, stored):
+    """stored = 'pbkdf2_sha256$<iterations>$<salt hex>$<hash hex>' (scripts/hash_demo_passcode.py)."""
+    try:
+        algo,iters,salt,want=stored.split("$")
+        if algo!="pbkdf2_sha256" or int(iters)<100_000: return None
+        got=hashlib.pbkdf2_hmac("sha256",passcode.encode(),bytes.fromhex(salt),int(iters)).hex()
+    except (ValueError,TypeError): return None
+    return hmac.compare_digest(got,want)
+def connect():
+    c=sqlite3.connect(DB,timeout=15,isolation_level=None,check_same_thread=False)
+    c.row_factory=sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA busy_timeout=15000")
+    return c
+@contextmanager
+def tx():
+    c=connect()
+    try:
+        c.execute("BEGIN IMMEDIATE"); yield c; c.execute("COMMIT")
+    except Exception:
+        c.execute("ROLLBACK"); raise
+    finally: c.close()
+def init():
+    c=connect()
+    try:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS hospitals(id TEXT PRIMARY KEY,name TEXT,city TEXT);
+        CREATE TABLE IF NOT EXISTS slots(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),physician TEXT,specialty TEXT,start_label TEXT,fee INTEGER,coverage TEXT,updated REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,slot_id TEXT NOT NULL REFERENCES slots(id),patient_id TEXT NOT NULL,state TEXT NOT NULL,expires REAL NOT NULL,idem TEXT NOT NULL,created REAL NOT NULL, UNIQUE(patient_id,idem));
+        CREATE UNIQUE INDEX IF NOT EXISTS one_active_slot ON bookings(slot_id) WHERE state IN ('held','confirmed');
+        CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS audit_entity ON audit(entity, action);
+        CREATE TABLE IF NOT EXISTS physicians(id TEXT PRIMARY KEY, name TEXT NOT NULL, specialty TEXT);
+        CREATE TABLE IF NOT EXISTS affiliations(hospital_id TEXT NOT NULL REFERENCES hospitals(id), physician_id TEXT NOT NULL REFERENCES physicians(id),
+          specialty TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated REAL NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY(hospital_id, physician_id));
+        CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT OR IGNORE INTO app_meta VALUES('owner','trenovahealth-synthetic-demo');   -- reset only deletes files carrying this
+        -- §12 (A17, A18): waitlist entries, and a simulated outbox that can never hold another channel.
+        CREATE TABLE IF NOT EXISTS waitlist(id TEXT PRIMARY KEY, patient_id TEXT NOT NULL, hospital_id TEXT NOT NULL REFERENCES hospitals(id),
+          physician_id TEXT NOT NULL REFERENCES physicians(id), state TEXT NOT NULL CHECK(state IN ('waiting','booked','left','closed')),
+          idem TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, UNIQUE(patient_id,idem));
+        CREATE UNIQUE INDEX IF NOT EXISTS one_waiting ON waitlist(patient_id,hospital_id,physician_id) WHERE state='waiting';
+        CREATE INDEX IF NOT EXISTS waitlist_doctor ON waitlist(hospital_id,physician_id,state);
+        CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, recipient TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('waitlist_offer','waitlist_closed','reminder_24h')),
+          booking_id TEXT, waitlist_id TEXT, slot_id TEXT, body TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
+          channel TEXT NOT NULL DEFAULT 'simulated' CHECK(channel='simulated'), created REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS outbox_recipient ON outbox(recipient, created);
+        CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, persona TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'local');
+        """)
+        with tx() as s:
+            if "mode" not in {r[1] for r in s.execute("PRAGMA table_info(sessions)")}:
+                # Rows from before this column carry no proof of a passcode: they count as local (fail closed).
+                s.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'local'")
+            migrate_bookings(s)
+            migrate_slots(s)
+            for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
+                s.execute("INSERT OR IGNORE INTO hospitals VALUES(?,?,?)",row)
+            now=time.time()
+            for row in [('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]:
+                cur=s.execute("INSERT OR IGNORE INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated) VALUES(?,?,?,?,?,?,?,?)",row)
+                if cur.rowcount==1: seed_start(s,row[0],row[4])   # #44: only when the seed row is created
+            migrate_physicians(s)
+            migrate_affiliations(s)
+    finally: c.close()
+def physician_id(name):
+    """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
+    return "phy-"+re.sub(r"[^a-z0-9]+","-",(name or "").lower()).strip("-")
+def migrate_physicians(c):
+    """Contract §7.4, idempotent: add slots.physician_id and back-fill it from slots.physician.
+
+    Runs inside init()'s transaction on every call, so slots inserted later are linked too.
+    """
+    cols={r["name"] for r in c.execute("PRAGMA table_info(slots)")}
+    if "physician_id" not in cols:
+        c.execute("ALTER TABLE slots ADD COLUMN physician_id TEXT REFERENCES physicians(id)")
+    for r in c.execute("SELECT id,physician,specialty FROM slots WHERE physician_id IS NULL AND physician IS NOT NULL ORDER BY id").fetchall():
+        pid=physician_id(r["physician"])
+        c.execute("INSERT OR IGNORE INTO physicians(id,name,specialty) VALUES(?,?,?)",(pid,r["physician"],r["specialty"]))
+        c.execute("UPDATE slots SET physician_id=? WHERE id=?",(pid,r["id"]))
+def seed_start(c,slot_id,label):
+    """#44: a seed slot's "Tomorrow HH:MM" becomes a real time, tomorrow (Asia/Manila) from when it was seeded.
+
+    Runs once, when the seed row is created (never on later init() calls), and only fills a missing
+    starts_at, so a staff edit is never overwritten. Seed slots then age honestly:
+    once the time passes they show as unavailable, never as a "Tomorrow" that never comes.
+    """
+    m=re.fullmatch(r"Tomorrow (\d\d):(\d\d)",label or "")
+    if not m: return
+    day=datetime.now(MANILA).date()+timedelta(days=1)
+    start=datetime(day.year,day.month,day.day,int(m[1]),int(m[2]),tzinfo=MANILA).timestamp()
+    c.execute("UPDATE slots SET starts_at=? WHERE id=? AND starts_at IS NULL",(start,slot_id))
+def migrate_affiliations(c):
+    """Contract §10.2, idempotent: one active affiliation per (hospital, doctor) found on slots."""
+    now=time.time()
+    for r in c.execute("""SELECT s.hospital_id,s.physician_id,min(s.specialty) specialty FROM slots s
+                          WHERE s.physician_id IS NOT NULL GROUP BY s.hospital_id,s.physician_id""").fetchall():
+        c.execute("INSERT OR IGNORE INTO affiliations(hospital_id,physician_id,specialty,active,updated,updated_by) VALUES(?,?,?,1,?,?)",
+                  (r["hospital_id"],r["physician_id"],r["specialty"],now,"migration"))
+# Contract §10.5: names and specialties are resolved at read time through physician_id, never copied.
+SLOT_VIEW="""SELECT s.*,h.name hospital_name,h.city,
+      COALESCE(p.name,s.physician) dname, COALESCE(a.specialty,s.specialty) dspec, COALESCE(a.active,1) dactive
+      FROM slots s JOIN hospitals h ON h.id=s.hospital_id
+      LEFT JOIN physicians p ON p.id=s.physician_id
+      LEFT JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=s.physician_id"""
+def doctor_taking_bookings(c,slot):
+    """§10.6: holds and reschedules onto an inactive doctor's slot are refused, right after the slot is found."""
+    a=c.execute("SELECT active FROM affiliations WHERE hospital_id=? AND physician_id=?",(slot["hospital_id"],slot["physician_id"])).fetchone()
+    if a is not None and not a["active"]: fail(409,"Doctor not taking bookings")
+def audit(c, actor, action, entity):
+    c.execute("INSERT INTO audit(ts, actor, action, entity) VALUES(?,?,?,?)",(time.time(),actor,action,entity))
+def fail(status,detail): raise HTTPException(status,detail)
+WAITLIST_MAX=5             # contract §12.2: waiting entries per patient
+REMINDER_WINDOW=86400      # contract §12.9
+def simulate_message(c,recipient,kind,key,body,booking=None,entry=None,slot=None):
+    """§12, W3/W4: write one message to the simulated outbox, once per dedupe key. Nothing is sent anywhere."""
+    cur=c.execute("INSERT OR IGNORE INTO outbox(recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created) VALUES(?,?,?,?,?,?,?,'simulated',?)",
+                  (recipient,kind,booking,entry,slot,body,key,time.time()))
+    return cur.rowcount==1
+def holdable(c,slot,now=None):
+    """A slot a patient could hold right now: published, in the future, fresh, active doctor, not taken."""
+    now=now or time.time()
+    if slot["starts_at"] is None or slot["starts_at"]<=now or now-slot["updated"]>STALE_AFTER: return False
+    a=c.execute("SELECT active FROM affiliations WHERE hospital_id=? AND physician_id=?",(slot["hospital_id"],slot["physician_id"])).fetchone()
+    if a is not None and not a["active"]: return False
+    return not c.execute("SELECT 1 FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot["id"],)).fetchone()
+def time_opened(c,slot_id):
+    """§12.6: a slot became holdable, so every waiting patient for that doctor here gets one offer per occurrence.
+
+    Never books and never reserves (W2): the message only says a time opened; the first valid hold wins.
+    """
+    v=c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()
+    if not v or v["physician_id"] is None or not holdable(c,v): return 0
+    body=(f"A time opened with {v['dname']} at {v['hospital_name']}: {time_label(v)}. "
+          "Another patient may book it first. This is not a booking.")
+    n=0
+    for w in c.execute("SELECT id,patient_id FROM waitlist WHERE hospital_id=? AND physician_id=? AND state='waiting' ORDER BY created,id",
+                       (v["hospital_id"],v["physician_id"])).fetchall():
+        if simulate_message(c,w["patient_id"],"waitlist_offer",f"offer:{w['id']}:{slot_id}:{iso_utc(v['starts_at'])}",body,entry=w["id"],slot=slot_id):
+            audit(c,"system","waitlist_offer",w["id"]); n+=1
+    return n
+def waitlist_booked(c,patient,slot_id):
+    """§12.7: a patient's hold on any slot of that doctor at that hospital ends their wait."""
+    s=c.execute("SELECT hospital_id,physician_id FROM slots WHERE id=?",(slot_id,)).fetchone()
+    if s: c.execute("UPDATE waitlist SET state='booked',updated=? WHERE patient_id=? AND hospital_id=? AND physician_id=? AND state='waiting'",
+                    (time.time(),patient,s["hospital_id"],s["physician_id"]))
+def released_holds(c, patient, since, slot=None):
+    """Holds this patient let go without confirmation (expired, or cancelled while still held) since `since`.
+
+    Contract §3.1 (#43). The release time is the audit timestamp of the expiry or cancel, so a hold
+    reaped late (lazily) counts from when it was reaped, which only ever lengthens the cooldown.
+    """
+    q=("SELECT count(DISTINCT b.id) FROM bookings b JOIN audit a ON a.entity=b.id AND a.action IN ('hold_expired','cancel') "
+       "WHERE b.patient_id=? AND b.state IN ('expired','canceled') AND a.ts>? "
+       "AND NOT EXISTS(SELECT 1 FROM audit x WHERE x.entity=b.id AND x.action='confirm')")
+    args=[patient,since]
+    if slot is not None: q+=" AND b.slot_id=?"; args.append(slot)
+    return c.execute(q,args).fetchone()[0]
+def check_hold_fairness(c, patient, slot):
+    """Contract §3.1: stop one patient locking a slot by cycling holds (expire or cancel, then re-hold)."""
+    now=time.time()
+    # One genuine retry is allowed; a second release within the window means cycling.
+    if released_holds(c,patient,now-HOLD_COOLDOWN,slot)>RETRIES_PER_SLOT: fail(409,"Recently held; try another slot or wait")
+    if released_holds(c,patient,now-3600)>=MAX_RELEASED_PER_HOUR: fail(409,"Too many released holds; try again later")
+def migrate_bookings(c):
+    """Contract §4/§8, idempotent: bookings.rescheduled_from links a moved booking to its source."""
+    if "rescheduled_from" not in {r["name"] for r in c.execute("PRAGMA table_info(bookings)")}:
+        c.execute("ALTER TABLE bookings ADD COLUMN rescheduled_from TEXT REFERENCES bookings(id)")
+def migrate_slots(c):
+    """Contract §9, idempotent: slots.starts_at (UTC epoch seconds; NULL = time not published)."""
+    if "starts_at" not in {r["name"] for r in c.execute("PRAGMA table_info(slots)")}:
+        c.execute("ALTER TABLE slots ADD COLUMN starts_at REAL")
+def iso_utc(epoch):
+    return None if epoch is None else datetime.fromtimestamp(epoch,timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def time_label(d):
+    """Contract §9.5: a published slot's label is starts_at in Asia/Manila, e.g. 'Sun 28 Dec 09:00'."""
+    if d["starts_at"] is None: return d["start_label"]
+    return datetime.fromtimestamp(d["starts_at"],MANILA).strftime("%a %d %b %H:%M")
+def is_past(d,now=None): return d["starts_at"] is not None and d["starts_at"]<=(now or time.time())
+def expire(c):
+    rows=c.execute("SELECT id,slot_id FROM bookings WHERE state='held' AND expires<=?",(time.time(),)).fetchall()
+    for r in rows:
+        c.execute("UPDATE bookings SET state='expired' WHERE id=?",(r['id'],)); audit(c,"system","hold_expired",r['id'])
+        time_opened(c,r["slot_id"])   # §12.6
+@contextmanager
+def booking_operation():
+    """Commit system expiry even on expected HTTP rejection; no partial user writes.
+
+    BEGIN IMMEDIATE serializes expiry and booking mutations. The savepoint starts
+    after the system cleanup, so rollback of a rejected operation preserves only
+    expiry and its audit. Unexpected failures still roll back the entire transaction.
+    Reap again after rollback to cover a deadline crossed during the operation.
+    """
+    rejection = None
+    with tx() as c:
+        expire(c)
+        c.execute("SAVEPOINT booking_mutation")
+        try:
+            yield c
+        except HTTPException as exc:
+            c.execute("ROLLBACK TO SAVEPOINT booking_mutation")
+            c.execute("RELEASE SAVEPOINT booking_mutation")
+            expire(c)
+            rejection = exc
+        else:
+            c.execute("RELEASE SAVEPOINT booking_mutation")
+    if rejection is not None:
+        raise rejection
+
+def live_session(token):
+    """The persona behind an unexpired, unrevoked session token, else None. The token itself is never stored.
+    A hosted server accepts only sessions issued in hosted mode (passcode checked); a passwordless local
+    session does not survive a switch to hosted mode (§2.2). Read-only: no init(), so no writer lock."""
+    c=connect()
+    try:
+        row=c.execute("SELECT persona,mode FROM sessions WHERE token_hash=? AND revoked=0 AND expires>?",(token_hash(token),time.time())).fetchone()
+    except sqlite3.OperationalError: row=None      # no sessions table yet: nobody has signed in
+    finally: c.close()
+    if not row or row["persona"] not in DEMO: return None
+    if auth_mode()!="local" and row["mode"]!="hosted": return None
+    return row["persona"]
+def same_origin(request):
+    """§2.4: a cookie is sent automatically, so a state change must come from this page, not another site."""
+    if request.headers.get("sec-fetch-site","same-origin") not in ("same-origin","none"): return False
+    origin=request.headers.get("origin")
+    return origin is None or origin.rstrip("/")==str(request.base_url).rstrip("/")
+def identity(request: Request, x_demo_persona: str|None=Header(None), x_session_persona: str|None=Header(None)):
+    """Contract §2. Session cookie first. The demo header is accepted only in local mode, and never
+    alongside a session for someone else. Unknown, expired or revoked sessions are 401, never downgraded."""
+    token=request.cookies.get(SESSION_COOKIE)
+    if token:
+        persona=live_session(token)
+        if persona is None: fail(401,"Session expired or signed out; sign in again")
+        if x_demo_persona is not None and x_demo_persona!=persona: fail(401,"Session and demo persona disagree; sign in again")
+        # §2.4: the page states which persona it believes it is. The cookie is shared by every tab, so a
+        # tab left open as A must not act as B after B signs in elsewhere. It is never an identity by itself.
+        if x_session_persona is not None and x_session_persona!=persona: fail(401,"Signed in as someone else in another tab; sign in again")
+        if request.method not in ("GET","HEAD","OPTIONS") and not same_origin(request): fail(403,"Cross-site request refused")
+        return DEMO[persona]
+    if auth_mode()!="local": fail(401,"Sign in required")      # A13: no header bypass outside local mode
+    if x_demo_persona not in DEMO: fail(401,"Local demo persona required")
+    return DEMO[x_demo_persona]
+def rowdict(row): return dict(row) if row else None
+@asynccontextmanager
+async def lifespan(app):
+    # A01: migrate and seed at startup, so a broken schema stops the server instead of failing a later click.
+    init()
+    yield
+app=FastAPI(title="TrenovaHealth Local Demonstrator",description="Synthetic only. Not clinical or production ready.",lifespan=lifespan)
+LOCAL_HOSTS={"127.0.0.1","localhost","::1","testserver"}
+HOST_AUTHORITY=re.compile(r"(?:\[(?P<v6>[0-9a-f:.]+)\]|(?P<name>[a-z0-9.-]+))(?::(?P<port>[0-9]{1,5}))?")
+def host_name(header):
+    """The host of a Host header, or '' unless the WHOLE value is a well-formed authority (SEC-01, Codex on #76):
+    'localhost:8000' -> 'localhost', '[::1]:8000' -> '::1'; '[::1].evil', 'localhost:x', '::1' (unbracketed) -> ''."""
+    m=HOST_AUTHORITY.fullmatch((header or "").strip().lower())
+    if not m or (m["port"] and not 0<int(m["port"])<65536): return ""
+    return m["v6"] or m["name"]
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    # SEC-01 (#75): a loopback connection is not enough. With DNS rebinding an attacker's page reaches this
+    # server from the user's own browser, so the address is 127.0.0.1 but the Host is the attacker's name.
+    # Only loopback names are accepted; same_origin() then compares Origin against a trusted base URL.
+    if host_name(request.headers.get("host")) not in LOCAL_HOSTS:
+        return JSONResponse(status_code=400,content={"detail":"Unknown host; open the demo at http://127.0.0.1 or http://localhost"})
+    if request.client is None or request.client.host not in {"127.0.0.1","::1","testclient"}:
+        return JSONResponse(status_code=403,content={"detail":"Local demo only"})
+    if request.headers.get("x-forwarded-for") or request.headers.get("forwarded"):
+        return JSONResponse(status_code=403,content={"detail":"Proxy access disabled"})
+    if request.url.path in API_DOCS and auth_mode()!="local":
+        # §2.6: the generated API map is a local developer aid; hosted mode does not publish it.
+        return JSONResponse(status_code=404,content={"detail":"Not Found"})
+    return await call_next(request)
+@app.get("/",response_class=HTMLResponse)
+def home(): return Path(__file__).with_name("index.html").read_text()
+@app.get("/health")
+def health():
+    init()
+    # §2.2: the page needs to know whether to ask for the passcode. The mode is not a secret.
+    return {"status":"ok","mode":"LOCAL_SYNTHETIC_ONLY","auth_mode":auth_mode()}
+@app.get("/slots")
+def slots(specialty:str="",city:str="",id=Depends(identity)):
+    init()
+    with tx() as c:
+        expire(c)
+        # §10.6: an inactive doctor's slots are not patient-facing.
+        rows=c.execute("SELECT * FROM ("+SLOT_VIEW+""") v, (SELECT 1) WHERE dactive=1
+          AND lower(dspec) LIKE ? AND lower(city) LIKE ? ORDER BY fee,id""",("%"+specialty.lower()+"%","%"+city.lower()+"%")).fetchall()
+        result=[]
+        for r in rows:
+            d=dict(r); d["free"]=not c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone()
+            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and not is_past(d) else "unavailable")
+            result.append({"id":d["id"],"hospital":d["hospital_name"],"hospital_id":d["hospital_id"],"city":d["city"],"physician":d["dname"],"specialty":d["dspec"],"time_label":time_label(d),"starts_at":iso_utc(d["starts_at"]),"fee_php":d["fee"],"coverage":"unknown","availability":status,"updated_epoch":d["updated"],"reason":"Matches selected specialty/location; order by synthetic fee"})
+        return result
+# ---- Directory (contract §7). Verified facts only: every value is derived from stored records.
+def Filter():
+    """Contract §7.1: optional text filter, at most 80 characters (longer -> 422). One Query per parameter."""
+    return Query("",max_length=80)
+def directory_slots(c):
+    """All slots with hospital data and freshness/availability, after reaping expired holds."""
+    now=time.time()
+    rows=c.execute("SELECT * FROM ("+SLOT_VIEW+") v WHERE dactive=1").fetchall()   # §10.7: inactive doctors count for nothing
+    out=[]
+    for r in rows:
+        d=dict(r); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
+        d["taken"]=bool(c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone())
+        d["fresh"]=now-d["updated"]<=STALE_AFTER; d["available"]=d["fresh"] and not d["taken"] and not is_past(d,now)
+        out.append(d)
+    return out
+def contains(value,needle): return needle.lower() in (value or "").lower()
+@app.get("/hospitals")
+def hospitals(city:str=Filter(),specialty:str=Filter(),id=Depends(identity)):
+    init()
+    with tx() as c:
+        expire(c)
+        slots_all=directory_slots(c)
+        hosp=c.execute("SELECT id,name,city FROM hospitals ORDER BY name,id").fetchall()
+        roster=c.execute("SELECT hospital_id,physician_id,specialty FROM affiliations WHERE active=1").fetchall()
+    result=[]
+    for h in hosp:
+        mine=[s for s in slots_all if s["hospital_id"]==h["id"]]
+        listed=[a for a in roster if a["hospital_id"]==h["id"]]
+        if not contains(h["city"],city): continue
+        # §10.7: the specialty filter matches the hospital's active roster, not its slots.
+        if specialty and not any(contains(a["specialty"],specialty) for a in listed): continue
+        result.append({"id":h["id"],"name":h["name"],"city":h["city"],
+            "specialties":sorted({a["specialty"] for a in listed}),
+            "physician_count":len(listed),
+            "slots_available":sum(1 for s in mine if s["available"]),
+            "slots_unconfirmed":sum(1 for s in mine if not s["fresh"]),
+            "coverage":"unknown"})
+    return result
+def roster_entries(c,hospital_id=""):
+    """§7.3 + §10.7: every ACTIVE roster entry (including doctors with no slots), from verified records."""
+    slots_all=directory_slots(c)
+    q="""SELECT a.hospital_id,a.physician_id,a.specialty,a.updated,p.name,h.name hospital_name,h.city
+         FROM affiliations a JOIN physicians p ON p.id=a.physician_id JOIN hospitals h ON h.id=a.hospital_id WHERE a.active=1"""
+    rows=c.execute(q+(" AND a.hospital_id=?" if hospital_id else ""),((hospital_id,) if hospital_id else ())).fetchall()
+    out=[]
+    for r in rows:
+        mine=[s for s in slots_all if s["physician_id"]==r["physician_id"] and s["hospital_id"]==r["hospital_id"]]
+        fresh=[s for s in mine if s["fresh"]]
+        # §9.5: earliest published start first (unpublished last), then lowest fee, then id.
+        avail=sorted((s for s in mine if s["available"]),key=lambda s:(s["starts_at"] is None,s["starts_at"] or 0,s["fee"] if s["fee"] is not None else 10**9,s["id"]))
+        out.append({"id":r["physician_id"],"name":r["name"],"specialty":r["specialty"],"hospital_id":r["hospital_id"],
+            "hospital":r["hospital_name"],"city":r["city"],
+            "fee_php_min":min((s["fee"] for s in fresh if s["fee"] is not None),default=None),
+            "fee_php_max":max((s["fee"] for s in fresh if s["fee"] is not None),default=None),
+            "next_available_slot_id":avail[0]["id"] if avail else None,
+            "slots_available":len(avail),
+            "slots_unconfirmed":sum(1 for s in mine if not s["fresh"]),
+            "coverage":"unknown",
+            "listed_by":r["hospital_name"],"listing_updated_epoch":r["updated"]})
+    out.sort(key=lambda p:(p["name"],p["hospital_id"],p["id"]))
+    return out
+@app.get("/physicians")
+def physicians(specialty:str=Filter(),city:str=Filter(),hospital_id:str=Filter(),id=Depends(identity)):
+    init()
+    with tx() as c:
+        expire(c)
+        entries=roster_entries(c,hospital_id)
+    return [p for p in entries if contains(p["specialty"],specialty) and contains(p["city"],city)]
+@app.get("/hospitals/{hospital_id}/physicians")
+def hospital_physicians(hospital_id:str=PathParam(max_length=80),id=Depends(identity)):
+    init()
+    with tx() as c:
+        expire(c)
+        if not c.execute("SELECT 1 FROM hospitals WHERE id=?",(hospital_id,)).fetchone(): fail(404,"Hospital not found")
+        return roster_entries(c,hospital_id)
+@app.get("/specialties")
+def specialties(id=Depends(identity)): return list(SPECIALTIES)
+class Hold(BaseModel):
+    slot_id:str=Field(min_length=1,max_length=80)
+    idempotency_key:str=Field(min_length=1,max_length=100)
+@app.post("/bookings/hold",status_code=201)
+def hold(body:Hold,id=Depends(identity)):
+    role,actor,tenant=id
+    if role!="patient": fail(403,"Patient only")
+    init()
+    with booking_operation() as c:
+        prior=c.execute("SELECT * FROM bookings WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
+        if prior:
+            if prior["slot_id"]!=body.slot_id: fail(409,"Idempotency key used for different slot")
+            # expire() already ran in this transaction, so a deadline crossed before this replay
+            # shows here as 'expired'. A dead hold must not be returned as if it were a success.
+            if prior["state"]=="expired": fail(409,"Hold expired; request a new hold")
+            return rowdict(prior)
+        s=c.execute("SELECT * FROM slots WHERE id=?",(body.slot_id,)).fetchone()
+        if not s: fail(404,"Slot not found")
+        doctor_taking_bookings(c,s)
+        if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        if is_past(s): fail(409,"Slot time has passed")
+        check_hold_fairness(c,actor,body.slot_id)
+        # Counted under BEGIN IMMEDIATE after expire(), so concurrent holds by one patient serialize
+        # here and expired holds do not count against the limit.
+        active=c.execute("SELECT count(*) FROM bookings WHERE patient_id=? AND state IN ('held','confirmed')",(actor,)).fetchone()[0]
+        if active>=MAX_ACTIVE_PER_PATIENT: fail(409,"Active booking limit reached")
+        bid=str(uuid.uuid4())
+        try:
+            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created) VALUES(?,?,?,?,?,?,?)",(bid,body.slot_id,actor,"held",time.time()+HOLD_TTL,body.idempotency_key,time.time()))
+        except sqlite3.IntegrityError: fail(409,"Slot already held or confirmed")
+        audit(c,actor,"hold",bid)
+        waitlist_booked(c,actor,body.slot_id)
+        return rowdict(c.execute("SELECT * FROM bookings WHERE id=?",(bid,)).fetchone())
+@app.get("/bookings")
+def list_bookings(id=Depends(identity)):
+    role,actor,tenant=id; init()
+    if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
+    with tx() as c:
+        expire(c)
+        # §4: each booking carries its appointment, resolved at read time through the roster (like /slots),
+        # so it reads correctly whatever the patient is searching for and after a doctor is renamed.
+        where,arg=("b.patient_id=?",actor) if role=="patient" else ("v.hospital_id=?",tenant)
+        rows=c.execute("SELECT b.*,v.dspec specialty,v.hospital_id,v.dname physician,v.hospital_name hospital,"
+                       "v.starts_at slot_starts_at,v.start_label FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
+                       "WHERE "+where+" ORDER BY b.created DESC",(arg,)).fetchall()
+        out=[]
+        for r in rows:
+            d=dict(r); slot={"starts_at":d.pop("slot_starts_at"),"start_label":d.pop("start_label")}
+            d["starts_at"]=iso_utc(slot["starts_at"]); d["time_label"]=time_label(slot)
+            # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so
+            # staff get the appointment but never who it is for, nor anything that links one patient's bookings.
+            out.append(d if role=="patient" else {k:d[k] for k in STAFF_BOOKING_FIELDS})
+        return out
+@app.post("/bookings/{bid}/confirm")
+def confirm(bid:str,id=Depends(identity)):
+    role,actor,tenant=id
+    if role!="staff": fail(403,"Provider confirmation required")
+    init()
+    with booking_operation() as c:
+        b=c.execute("SELECT b.*,s.hospital_id,s.updated FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
+        if not b: fail(404,"Booking not found")
+        if b["state"]=="confirmed": return {"id":bid,"state":"confirmed"}
+        if b["state"]!="held" or b["expires"]<=time.time(): fail(409,"Not a valid hold")
+        if time.time()-b["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        c.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(bid,)); audit(c,actor,"confirm",bid)
+        return {"id":bid,"state":"confirmed"}
+@app.post("/bookings/{bid}/cancel")
+def cancel(bid:str,id=Depends(identity)):
+    role,actor,tenant=id; init()
+    if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
+    with booking_operation() as c:
+        b=c.execute("SELECT b.*,s.hospital_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=?",(bid,)).fetchone()
+        if not b or (role=="patient" and b["patient_id"]!=actor) or (role=="staff" and b["hospital_id"]!=tenant): fail(404,"Booking not found")
+        if b["state"]=="canceled": return {"id":bid,"state":"canceled"}
+        if b["state"] not in {"held","confirmed"}: fail(409,"Booking not cancelable")
+        c.execute("UPDATE bookings SET state='canceled' WHERE id=?",(bid,)); audit(c,actor,"cancel",bid)
+        time_opened(c,b["slot_id"])   # §12.6
+        return {"id":bid,"state":"canceled"}
+@app.post("/bookings/{bid}/reschedule",status_code=201)
+def reschedule(bid:str,body:Hold,id=Depends(identity)):
+    """Contract §8 (TH-D3-C1): atomically move a held/confirmed booking to another slot.
+
+    Runs in booking_operation(): BEGIN IMMEDIATE serializes competing moves, and any rejection rolls
+    back to the savepoint, so the source booking, the target slot and the audit trail are untouched
+    (only system expiry observed by the request is committed). Order of checks per §8:
+    expiry -> replay -> source -> target existence -> staleness -> availability.
+    """
+    role,actor,tenant=id
+    if role!="patient": fail(403,"Patient only")
+    init()
+    with booking_operation() as c:
+        prior=c.execute("SELECT * FROM bookings WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
+        if prior:
+            if prior["rescheduled_from"]!=bid or prior["slot_id"]!=body.slot_id: fail(409,"Idempotency key used for different slot")
+            if prior["state"]=="expired": fail(409,"Hold expired; request a new hold")
+            return {"from":{"id":bid,"state":"rescheduled"},"booking":rowdict(prior)}
+        src=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
+        if not src: fail(404,"Booking not found")
+        if src["state"] not in {"held","confirmed"}: fail(409,"Booking not reschedulable")
+        if src["slot_id"]==body.slot_id: fail(409,"Booking already uses this slot")
+        s=c.execute("SELECT * FROM slots WHERE id=?",(body.slot_id,)).fetchone()
+        if not s: fail(404,"Slot not found")
+        doctor_taking_bookings(c,s)
+        if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        if is_past(s): fail(409,"Slot time has passed")
+        check_hold_fairness(c,actor,body.slot_id)
+        c.execute("UPDATE bookings SET state='rescheduled' WHERE id=?",(bid,))
+        nid=str(uuid.uuid4()); now=time.time()
+        try:
+            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created,rescheduled_from) VALUES(?,?,?,?,?,?,?,?)",
+                      (nid,body.slot_id,actor,"held",now+HOLD_TTL,body.idempotency_key,now,bid))
+        except sqlite3.IntegrityError: fail(409,"Slot already held or confirmed")
+        audit(c,actor,"reschedule",nid)
+        waitlist_booked(c,actor,body.slot_id)
+        time_opened(c,src["slot_id"])   # §12.6: the old time is released
+        return {"from":{"id":bid,"state":"rescheduled"},"booking":rowdict(c.execute("SELECT * FROM bookings WHERE id=?",(nid,)).fetchone())}
+# ---- Staff schedule (contract §9, TH-D4-C1). Own hospital only; every write audited and refreshes freshness.
+SlotId=PathParam(pattern=r"^[a-z0-9-]{1,80}$")
+class SlotIn(BaseModel):
+    """§9.2 as changed by §10.7: the doctor comes from the hospital's own roster.
+
+    Free-text `physician`/`specialty` are refused (422). Other unknown keys (e.g. `coverage`) stay
+    ignored, as §9.2 has always said, so this change does not tighten anything else.
+    """
+    model_config=ConfigDict(extra="allow")
+    physician_id:str=Field(min_length=1,max_length=80)
+    starts_at:str=Field(min_length=1,max_length=40)
+    fee_php:int|None=Field(ge=0,le=1_000_000)
+def staff_only(id):
+    role,actor,tenant=id
+    if role!="staff": fail(403,"Staff only")
+    return actor,tenant
+def parse_start(text):
+    """§9.1: ISO 8601 with a UTC offset, in the future and at most 90 days ahead -> UTC epoch."""
+    try: t=datetime.fromisoformat(text)
+    except ValueError: fail(422,"starts_at must be ISO 8601 with a UTC offset")
+    if t.tzinfo is None: fail(422,"starts_at must be ISO 8601 with a UTC offset")
+    epoch=t.timestamp(); now=time.time()
+    if epoch<=now: fail(422,"starts_at must be in the future")
+    if epoch>now+MAX_AHEAD: fail(422,"starts_at must be at most 90 days ahead")
+    return epoch
+def own_slot(c,slot_id,tenant):
+    """A slot at another hospital is indistinguishable from a missing one (§9.1)."""
+    row=c.execute("SELECT * FROM slots WHERE id=?",(slot_id,)).fetchone()
+    return row if row and row["hospital_id"]==tenant else None
+def staff_slot(c,slot_id):
+    d=dict(c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
+    b=c.execute("SELECT state FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone()
+    fresh=time.time()-d["updated"]<=STALE_AFTER
+    status=b["state"] if b else ("available" if fresh else "unconfirmed")
+    return {"id":d["id"],"hospital_id":d["hospital_id"],"physician":d["physician"],"physician_id":d["physician_id"],
+            "specialty":d["specialty"],"starts_at":iso_utc(d["starts_at"]),"time_label":time_label(d),"fee_php":d["fee"],
+            "coverage":"unknown","fresh":fresh,"updated_epoch":d["updated"],"status":status}
+def roster_doctor(c,tenant,pid):
+    """§10.7: the doctor must be ACTIVE on the staff member's own hospital roster."""
+    r=c.execute("""SELECT p.name,a.specialty FROM affiliations a JOIN physicians p ON p.id=a.physician_id
+                   WHERE a.hospital_id=? AND a.physician_id=? AND a.active=1""",(tenant,pid)).fetchone()
+    if not r: fail(422,"Doctor is not on this hospital's roster")
+    return r
+@app.put("/staff/slots/{slot_id}")
+def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    if {"physician","specialty"} & set(body.model_extra or {}): fail(422,"Choose the doctor from the hospital roster (physician_id)")
+    starts=parse_start(body.starts_at)
+    init()
+    with booking_operation() as c:
+        existing=c.execute("SELECT * FROM slots WHERE id=?",(slot_id,)).fetchone()
+        now=time.time()
+        if existing and existing["hospital_id"]!=tenant: fail(404,"Slot not found")
+        label=datetime.fromtimestamp(starts,MANILA).strftime("%a %d %b %H:%M")
+        doc=roster_doctor(c,tenant,body.physician_id); pid=body.physician_id
+        if not existing:
+            # physician/specialty text columns are legacy (§10.5): kept filled for migration, never served.
+            c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (slot_id,tenant,doc["name"],doc["specialty"],label,body.fee_php,"unknown",now,pid,starts))
+            audit(c,actor,"slot_publish",slot_id); response.status_code=201
+            time_opened(c,slot_id)
+            return staff_slot(c,slot_id)
+        same=(existing["physician_id"],existing["starts_at"],existing["fee"])==(pid,starts,body.fee_php)
+        if same:
+            c.execute("UPDATE slots SET updated=? WHERE id=?",(now,slot_id)); audit(c,actor,"slot_verify",slot_id)
+            time_opened(c,slot_id)
+            return staff_slot(c,slot_id)
+        if c.execute("SELECT 1 FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone():
+            fail(409,"Slot has an active booking")
+        c.execute("UPDATE slots SET physician=?,specialty=?,start_label=?,fee=?,updated=?,physician_id=?,starts_at=? WHERE id=?",
+                  (doc["name"],doc["specialty"],label,body.fee_php,now,pid,starts,slot_id))
+        audit(c,actor,"slot_update",slot_id)
+        time_opened(c,slot_id)
+        return staff_slot(c,slot_id)
+@app.post("/staff/slots/{slot_id}/verify")
+def verify_slot(slot_id:str=SlotId,id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    init()
+    with booking_operation() as c:
+        if not own_slot(c,slot_id,tenant): fail(404,"Slot not found")
+        c.execute("UPDATE slots SET updated=? WHERE id=?",(time.time(),slot_id)); audit(c,actor,"slot_verify",slot_id)
+        time_opened(c,slot_id)
+        return staff_slot(c,slot_id)
+@app.get("/staff/schedule")
+def staff_schedule(id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    init()
+    with tx() as c:
+        expire(c)
+        ids=[r["id"] for r in c.execute("SELECT id FROM slots WHERE hospital_id=? ORDER BY starts_at IS NULL, starts_at, id",(tenant,))]
+        return [staff_slot(c,i) for i in ids]
+# ---- Hospital roster (contract §10, A21). Each hospital admin maintains its own listing only.
+def admin_only(id):
+    role,actor,tenant=id
+    if role!="admin": fail(403,"Hospital admin only")
+    return actor,tenant
+def norm_name(name):
+    n=" ".join((name or "").split())
+    if not n: fail(422,"Name is required")
+    return n
+def check_specialty(spec):
+    if spec not in SPECIALTIES: fail(422,"Specialty must be one of GET /specialties")
+    return spec
+def roster_row(c,tenant,pid):
+    r=c.execute("""SELECT a.physician_id id,p.name,a.specialty,a.active,a.updated FROM affiliations a
+                   JOIN physicians p ON p.id=a.physician_id WHERE a.hospital_id=? AND a.physician_id=?""",(tenant,pid)).fetchone()
+    if not r: return None
+    slots_total=c.execute("SELECT count(*) FROM slots WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()[0]
+    return {"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),"updated_epoch":r["updated"],
+            "slots_total":slots_total,"upcoming_bookings":active_bookings(c,tenant,pid)}
+def active_bookings(c,tenant,pid):
+    return c.execute("""SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id
+                        WHERE s.hospital_id=? AND s.physician_id=? AND b.state IN ('held','confirmed')""",(tenant,pid)).fetchone()[0]
+def duplicate(c,tenant,name,spec,exclude=None):
+    for r in c.execute("""SELECT a.physician_id,p.name FROM affiliations a JOIN physicians p ON p.id=a.physician_id
+                          WHERE a.hospital_id=? AND a.active=1 AND a.specialty=?""",(tenant,spec)):
+        if r["physician_id"]!=exclude and " ".join(r["name"].split()).lower()==name.lower(): return True
+    return False
+def own_entry(c,tenant,pid):
+    row=roster_row(c,tenant,pid)
+    if not row: fail(404,"Doctor not found")
+    return row
+class DoctorIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str=Field(min_length=1,max_length=80)
+    specialty:str=Field(min_length=1,max_length=80)
+class DoctorPatch(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str|None=Field(None,min_length=1,max_length=80)
+    specialty:str|None=Field(None,min_length=1,max_length=80)
+DoctorId=PathParam(min_length=1,max_length=80)
+@app.get("/admin/physicians")
+def admin_roster(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c:
+        expire(c)
+        ids=[r["physician_id"] for r in c.execute("""SELECT a.physician_id FROM affiliations a JOIN physicians p ON p.id=a.physician_id
+                                                      WHERE a.hospital_id=? ORDER BY p.name,a.physician_id""",(tenant,))]
+        return [roster_row(c,tenant,i) for i in ids]
+@app.post("/admin/physicians",status_code=201)
+def admin_add(body:DoctorIn,id=Depends(identity)):
+    actor,tenant=admin_only(id); name=norm_name(body.name); spec=check_specialty(body.specialty); init()
+    with booking_operation() as c:
+        if duplicate(c,tenant,name,spec): fail(409,"Doctor already listed")
+        pid="phy-"+uuid.uuid4().hex[:12]   # §10.2: random, never derived from the name, so namesakes never merge
+        now=time.time()
+        c.execute("INSERT INTO physicians(id,name,specialty) VALUES(?,?,?)",(pid,name,spec))
+        c.execute("INSERT INTO affiliations(hospital_id,physician_id,specialty,active,updated,updated_by) VALUES(?,?,?,1,?,?)",(tenant,pid,spec,now,actor))
+        audit(c,actor,"physician_add",f"{tenant}:{pid}")
+        return roster_row(c,tenant,pid)
+@app.patch("/admin/physicians/{pid}")
+def admin_update(body:DoctorPatch,pid:str=DoctorId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    if body.name is None and body.specialty is None: fail(422,"Nothing to change")
+    with booking_operation() as c:
+        row=own_entry(c,tenant,pid)
+        name=norm_name(body.name) if body.name is not None else row["name"]
+        spec=check_specialty(body.specialty) if body.specialty is not None else row["specialty"]
+        if (name,spec)==(row["name"],row["specialty"]): return row
+        if name!=row["name"] and c.execute("SELECT 1 FROM affiliations WHERE physician_id=? AND hospital_id<>?",(pid,tenant)).fetchone():
+            fail(409,"Doctor is listed by another hospital")
+        if active_bookings(c,tenant,pid): fail(409,"Doctor has active bookings")
+        if row["active"] and duplicate(c,tenant,name,spec,exclude=pid): fail(409,"Doctor already listed")
+        # Resolved at read time (§10.5): slots pick this up at once; slot freshness is untouched.
+        c.execute("UPDATE physicians SET name=? WHERE id=?",(name,pid))
+        c.execute("UPDATE affiliations SET specialty=?,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(spec,time.time(),actor,tenant,pid))
+        audit(c,actor,"physician_update",f"{tenant}:{pid}")
+        return roster_row(c,tenant,pid)
+@app.post("/admin/physicians/{pid}/deactivate")
+def admin_deactivate(pid:str=DoctorId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with booking_operation() as c:
+        row=own_entry(c,tenant,pid)
+        if not row["active"]: return row
+        if active_bookings(c,tenant,pid): fail(409,"Doctor has active bookings")
+        c.execute("UPDATE affiliations SET active=0,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(time.time(),actor,tenant,pid))
+        audit(c,actor,"physician_deactivate",f"{tenant}:{pid}")
+        # §12.7: close every waiting entry for this doctor here, with one message each.
+        hosp=c.execute("SELECT name FROM hospitals WHERE id=?",(tenant,)).fetchone()["name"]
+        for w in c.execute("SELECT id,patient_id FROM waitlist WHERE hospital_id=? AND physician_id=? AND state='waiting'",(tenant,pid)).fetchall():
+            c.execute("UPDATE waitlist SET state='closed',updated=? WHERE id=?",(time.time(),w["id"]))
+            simulate_message(c,w["patient_id"],"waitlist_closed",f"closed:{w['id']}",
+                             f"{row['name']} is no longer taking bookings at {hosp}; you were removed from the waitlist.",entry=w["id"])
+            audit(c,"system","waitlist_closed",w["id"])
+        return roster_row(c,tenant,pid)
+@app.post("/admin/physicians/{pid}/reactivate")
+def admin_reactivate(pid:str=DoctorId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with booking_operation() as c:
+        row=own_entry(c,tenant,pid)
+        if row["active"]: return row
+        if duplicate(c,tenant,row["name"],row["specialty"],exclude=pid): fail(409,"Doctor already listed")
+        # §10.6: listing returns, slot freshness does not; staff must still verify each slot.
+        c.execute("UPDATE affiliations SET active=1,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(time.time(),actor,tenant,pid))
+        audit(c,actor,"physician_reactivate",f"{tenant}:{pid}")
+        for r in c.execute("SELECT id FROM slots WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchall(): time_opened(c,r["id"])
+        return roster_row(c,tenant,pid)
+# ---- Waitlist, simulated messages and reminders (contract §12, A17, A18). Nothing leaves the database.
+class WaitIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    hospital_id:str=Field(min_length=1,max_length=80)
+    physician_id:str=Field(min_length=1,max_length=80)
+    idempotency_key:str=Field(min_length=1,max_length=100)
+def patient_only(id):
+    role,actor,tenant=id
+    if role!="patient": fail(403,"Patient only")
+    return actor
+def open_slots(c,hospital_id,pid):
+    return sum(1 for s in c.execute("SELECT * FROM slots WHERE hospital_id=? AND physician_id=?",(hospital_id,pid)).fetchall() if holdable(c,s))
+def waitlist_view(c,entry_id):
+    r=c.execute("""SELECT w.*,p.name physician,h.name hospital FROM waitlist w JOIN physicians p ON p.id=w.physician_id
+                   JOIN hospitals h ON h.id=w.hospital_id WHERE w.id=?""",(entry_id,)).fetchone()
+    return {"id":r["id"],"hospital_id":r["hospital_id"],"physician_id":r["physician_id"],"physician":r["physician"],"hospital":r["hospital"],
+            "state":r["state"],"open_slots":open_slots(c,r["hospital_id"],r["physician_id"]),"created":r["created"]}
+@app.post("/waitlist",status_code=201)
+def join_waitlist(body:WaitIn,response:Response,id=Depends(identity)):
+    actor=patient_only(id); init()
+    with booking_operation() as c:
+        prior=c.execute("SELECT * FROM waitlist WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
+        if prior:
+            if (prior["hospital_id"],prior["physician_id"])!=(body.hospital_id,body.physician_id): fail(409,"Idempotency key reused with different details")
+            response.status_code=200
+            return waitlist_view(c,prior["id"])
+        a=c.execute("SELECT active FROM affiliations WHERE hospital_id=? AND physician_id=?",(body.hospital_id,body.physician_id)).fetchone()
+        if not a: fail(404,"Doctor not found")
+        if not a["active"]: fail(409,"Doctor not taking bookings")
+        if c.execute("SELECT 1 FROM waitlist WHERE patient_id=? AND hospital_id=? AND physician_id=? AND state='waiting'",
+                     (actor,body.hospital_id,body.physician_id)).fetchone(): fail(409,"Already on this waitlist")
+        if c.execute("SELECT count(*) FROM waitlist WHERE patient_id=? AND state='waiting'",(actor,)).fetchone()[0]>=WAITLIST_MAX:
+            fail(409,f"Waitlist limit reached ({WAITLIST_MAX})")
+        wid=str(uuid.uuid4()); now=time.time()
+        c.execute("INSERT INTO waitlist(id,patient_id,hospital_id,physician_id,state,idem,created,updated) VALUES(?,?,?,?,'waiting',?,?,?)",
+                  (wid,actor,body.hospital_id,body.physician_id,body.idempotency_key,now,now))
+        audit(c,actor,"waitlist_join",wid)
+        return waitlist_view(c,wid)
+@app.get("/waitlist")
+def list_waitlist(id=Depends(identity)):
+    actor=patient_only(id); init()
+    with tx() as c:
+        expire(c)
+        return [waitlist_view(c,r["id"]) for r in c.execute("SELECT id FROM waitlist WHERE patient_id=? ORDER BY created DESC,id",(actor,)).fetchall()]
+@app.post("/waitlist/{wid}/leave")
+def leave_waitlist(wid:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    actor=patient_only(id); init()
+    with booking_operation() as c:
+        w=c.execute("SELECT * FROM waitlist WHERE id=? AND patient_id=?",(wid,actor)).fetchone()
+        if not w: fail(404,"Waitlist entry not found")
+        if w["state"]=="waiting":
+            c.execute("UPDATE waitlist SET state='left',updated=? WHERE id=?",(time.time(),wid)); audit(c,actor,"waitlist_leave",wid)
+        return waitlist_view(c,wid)
+@app.get("/messages")
+def list_messages(id=Depends(identity)):
+    role,actor,tenant=id; init()
+    with tx() as c:
+        expire(c)   # a lazily reaped hold may open a time; its offers belong in this answer
+        rows=c.execute("SELECT id,kind,body,channel,created,booking_id,waitlist_id,slot_id FROM outbox WHERE recipient=? ORDER BY created DESC,id DESC",(actor,)).fetchall()
+        return [dict(r) for r in rows]
+@app.post("/reminders/simulate")
+def simulate_reminders(id=Depends(identity)):
+    actor,tenant=staff_only(id); init()
+    with booking_operation() as c:
+        now=time.time(); created=skipped=0
+        rows=c.execute("SELECT b.id bid,b.patient_id,v.* FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
+                       "WHERE b.state='confirmed' AND v.hospital_id=? AND v.starts_at>? AND v.starts_at<=? ORDER BY v.starts_at,b.id",
+                       (tenant,now,now+REMINDER_WINDOW)).fetchall()
+        for r in rows:
+            body=(f"Reminder: your appointment with {r['dname']} at {r['hospital_name']} is on {time_label(r)}. "
+                  "To cancel, use the booking page.")
+            if simulate_message(c,r["patient_id"],"reminder_24h",f"reminder24:{r['bid']}",body,booking=r["bid"],slot=r["id"]): created+=1
+            else: skipped+=1
+        audit(c,actor,"reminder_simulated",f"{tenant}:created={created},skipped={skipped}")
+        return {"created":created,"skipped_duplicates":skipped}
+# ---- Sessions (contract §2.2–2.4, A13, #37)
+class SignIn(BaseModel):
+    persona:str=Field(min_length=1,max_length=40)
+    passcode:str|None=Field(default=None,max_length=200)
+def session_view(persona,expires):
+    role,actor,tenant=DEMO[persona]
+    return {"persona":persona,"role":role,"tenant":tenant,"expires":expires,"mode":auth_mode()}
+def revoke(c,token):
+    if token: c.execute("UPDATE sessions SET revoked=1 WHERE token_hash=? AND revoked=0",(token_hash(token),))
+@app.post("/session",status_code=201)
+def sign_in(body:SignIn,request:Request,response:Response):
+    init()
+    if body.persona not in DEMO: fail(422,"Unknown demo persona")
+    if not same_origin(request): fail(403,"Cross-site request refused")
+    hosted=auth_mode()!="local"
+    stored=os.environ.get("TRENOVAHEALTH_DEMO_PASSCODE_HASH","").strip()
+    if hosted and not stored: fail(503,"Sign-in is disabled: no demo passcode is configured")
+    rejection=None
+    if hosted:
+        # §2.3 order: lockout first (a cheap read, no write lock), then the slow PBKDF2 check, outside any transaction.
+        c=connect()
+        try: fails=c.execute("SELECT count(*) FROM audit WHERE action='signin_fail' AND entity=? AND ts>?",
+                             ("persona:"+body.persona,time.time()-SIGNIN_WINDOW)).fetchone()[0]
+        finally: c.close()
+        if fails>=SIGNIN_MAX_FAILS: fail(429,"Too many failed sign-ins; try again later")
+        ok=passcode_ok(body.passcode or "",stored)
+        if ok is None: fail(503,"Sign-in is disabled: the demo passcode setting is malformed")
+        if not ok:
+            with tx() as c: audit(c,"anonymous","signin_fail","persona:"+body.persona)
+            fail(401,"Wrong passcode")
+    with tx() as c:
+        now=time.time()
+        revoke(c,request.cookies.get(SESSION_COOKIE))                     # no fixation: always a fresh token
+        c.execute("DELETE FROM sessions WHERE expires<?",(now-86400,))
+        token=secrets.token_urlsafe(32); expires=now+SESSION_TTL
+        c.execute("INSERT INTO sessions(token_hash,persona,created,expires,mode) VALUES(?,?,?,?,?)",
+                  (token_hash(token),body.persona,now,expires,"hosted" if hosted else "local"))
+        audit(c,DEMO[body.persona][1],"signin","session:"+token_hash(token)[:12])
+    response.set_cookie(SESSION_COOKIE,token,max_age=SESSION_TTL,httponly=True,samesite="strict",secure=hosted,path="/")
+    return session_view(body.persona,expires)
+@app.get("/session")
+def current_session(request:Request):
+    token=request.cookies.get(SESSION_COOKIE)
+    persona=live_session(token) if token else None
+    if persona is None: fail(401,"Sign in required" if not token else "Session expired or signed out; sign in again")
+    c=connect()
+    try: expires=c.execute("SELECT expires FROM sessions WHERE token_hash=?",(token_hash(token),)).fetchone()["expires"]
+    finally: c.close()
+    return session_view(persona,expires)
+@app.delete("/session",status_code=204)
+def sign_out(request:Request):
+    if not same_origin(request): fail(403,"Cross-site request refused")
+    init()
+    token=request.cookies.get(SESSION_COOKIE)
+    with tx() as c:
+        if token and c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND revoked=0",(token_hash(token),)).fetchone():
+            revoke(c,token); audit(c,"session","signout","session:"+token_hash(token)[:12])
+    r=Response(status_code=204); r.delete_cookie(SESSION_COOKIE,path="/"); return r

@@ -1,0 +1,457 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrenovaHealth · Local demonstration</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#142d39;background:#f1f6f7}body{margin:0}header{background:#144b55;color:white;padding:30px max(24px,calc((100% - 1100px)/2));}header h1{margin:0;font-size:34px;letter-spacing:-1px}header p{margin:6px 0 0;color:#dfedee}main{max-width:1060px;margin:auto;padding:24px}.notice{border-left:4px solid #cc8b00;background:#fff6d8;padding:12px;border-radius:5px}h2{margin-top:28px}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:16px;background:white;border-radius:8px}label{display:flex;flex-direction:column;gap:4px;font-size:13px}input,select,button{font:inherit;padding:10px;border:1px solid #b7cdd0;border-radius:6px}button{background:#146a64;color:white;cursor:pointer}button.secondary{background:white;color:#146a64;border-color:#146a64}button:disabled{background:#8b9b9b;color:white;border-color:#8b9b9b;cursor:not-allowed}.item{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:18px;display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0}.item h3{margin:0 0 6px}.item p{margin:4px 0;color:#526971}.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.status{font-weight:bold;color:#146a64}.state-held{color:#8a5a00;font-weight:bold}.state-confirmed{color:#146a64;font-weight:bold}.state-ended{color:#6b5b5b;font-weight:bold}.err{color:#a72727}footer{padding:20px;color:#546b76}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.card{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:4px}.card h4{margin:0}.card p{margin:2px 0;color:#526971;font-size:14px}.card button{margin-top:6px;align-self:flex-start}.unverified{color:#7a4f00}.inactive{border-style:dashed;border-color:#7d8f93;background:#f4f6f6}.inactive h3::after{content:' (inactive)';font-weight:normal;color:#526971}.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#e3f0f1;padding:8px 12px;border-radius:6px}[hidden]{display:none!important}.form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;margin:10px 0}button:focus-visible,input:focus-visible,select:focus-visible,#msg:focus-visible{outline:3px solid #efb43a}@media(max-width:600px){.item{align-items:stretch;flex-direction:column}}
+</style><header><h1>TrenovaHealth</h1><p>Find participating hospitals, doctors and open appointment times</p></header><main><p class="notice" id="demo-banner"><strong>PUBLIC DEMO.</strong> This page runs the TrenovaHealth app entirely in your browser: synthetic data only, nothing is sent anywhere, no real hospitals, doctors or patients, and everything resets when you reload. Choose a demo persona to act as a patient or as hospital staff. <span id="demo-status" role="status">Loading…</span></p>
+<p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
+<div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout">Sign out</button></div>
+<p id="who" role="status" aria-live="polite">Not signed in.</p>
+<div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
+<p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
+<section id="roster-section" aria-labelledby="roster-h" hidden><h2 id="roster-h">Doctor roster</h2><p class="notice">Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</p><div id="roster-add" class="form"></div><div id="roster"></div></section>
+<section id="schedule-section" aria-labelledby="schedule-h" hidden><h2 id="schedule-h">Schedule</h2><p class="notice">Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
+<section id="directory-section" aria-labelledby="dir-h"><h2 id="dir-h">Hospitals and doctors</h2><p class="notice">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p>
+<h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
+<section id="appointments-section" aria-labelledby="appt-h"><h2 id="appt-h">Available appointments</h2><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear">Show all appointments</button></p><div id="slots"></div></section>
+<section id="bookings-section" aria-labelledby="book-h"><h2 id="book-h">Booking workspace</h2><div id="bookings"></div></section>
+<section id="waitlist-section" aria-labelledby="wait-h" hidden><h2 id="wait-h">Waitlist and messages</h2><p class="notice">Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
+<footer>Non-production starter · Demo HMO eligibility is unknown.</footer></main>
+<script src="pyodide/pyodide.js"></script><script src="demo/shim.js"></script><script>
+const $=id=>document.getElementById(id);
+const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
+let generation=0;
+let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
+let timers=[];  // live hold countdowns for the current view
+const expiryRefreshed=new Set(); // one refresh per expired hold, even if the client clock runs ahead of the server
+let expiryCheck=new Set();         // holds whose countdown ended: the next render reports what the server says happened
+const role=p=>p.split('-')[0];
+const tenant=p=>p.split('-')[1];
+/* ---- Identity (contract §2, #59; A13): the session cookie is the only identity the page sends ---- */
+let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
+let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
+let signinSeq=0, signinChain=Promise.resolve();
+const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin'};
+const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
+async function call(path,method='GET',body,expect){
+  // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
+  // tab's *expectation*: if another tab signed in as someone else, the server refuses (§2.4) instead of
+  // acting as the other persona. The passcode only ever travels in the POST /session body.
+  const headers={'Content-Type':'application/json',...(expect?{'X-Session-Persona':expect}:{})};
+  const r=await fetch(path,{method,credentials:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})});
+  let v={};try{v=await r.json()}catch(e){}
+  return {status:r.status,ok:r.ok,v};
+}
+class SignedOut extends Error{}
+async function req(ctx,path,method='GET',body){
+  const {status,ok,v}=await call(path,method,body,ctx.persona);
+  if(status===401){if(current(ctx))signedOut((typeof v.detail==='string'?v.detail+'. ':'')+'Signed out — sign in again.');throw new SignedOut('Signed out — sign in again.')}
+  if(!ok)throw Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.');
+  return v;
+}
+function clearWorkspace(text){
+  timers=[];
+  $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
+  $('hospitals').replaceChildren();$('physicians').replaceChildren();
+  $('roster-section').hidden=true;$('schedule-section').hidden=true;
+  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;
+  $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
+}
+function showWho(){
+  if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
+  const ends=new Date(session.expires*1000).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Manila'});
+  $('who').textContent='Signed in as '+(PERSONA_NAMES[session.persona]||session.persona)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
+  $('signout').disabled=false;
+}
+function signedOut(text){
+  ++generation;session=null;showWho();clearWorkspace('Sign in to see this.');message(text,true);
+}
+function signIn(persona){
+  // Sign-ins run one at a time, and only the latest one asked for is sent, so the cookie always
+  // belongs to the persona last chosen (a slow earlier sign-in can never win the race).
+  const seq=++signinSeq;
+  ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
+  const passcode=authMode==='hosted'?$('passcode').value:undefined;
+  signinChain=signinChain.then(async()=>{
+    if(seq!==signinSeq)return;
+    const {ok,v}=await call('/session','POST',passcode===undefined?{persona}:{persona,passcode});
+    if(seq!==signinSeq)return;
+    $('passcode').value='';
+    if(!ok){signedOut(typeof v.detail==='string'?v.detail:'Sign-in failed.');return}
+    session=v;$('persona').value=v.persona;showWho();
+    refresh('');   // not awaited: a slow load for one persona must never hold up the next sign-in
+  }).catch(()=>{if(seq===signinSeq)signedOut('Sign-in failed. Check the connection and try again.')});
+  return signinChain;
+}
+function signOut(){
+  // Same ordered lifecycle as sign-in: the old workspace is gone at once, and a later sign-in waits
+  // for this DELETE, so a slow sign-out can never undo it.
+  const seq=++signinSeq;
+  signedOut('Signing out…');$('msg').className='';
+  signinChain=signinChain.then(async()=>{
+    const {ok}=await call('/session','DELETE');
+    if(seq!==signinSeq)return;
+    message(ok?'Signed out.':'Sign-out could not be confirmed by the server; sign in again to continue.',!ok);
+  }).catch(()=>{if(seq===signinSeq)message('Sign-out could not be confirmed by the server; sign in again to continue.',true)});
+  return signinChain;
+}
+function message(t,err=false){$('msg').textContent=t;$('msg').className=err?'err':''}
+function action(ctx,text,fn,disabled=false,label){
+  let b=el('button',text);b.disabled=disabled;if(label)b.setAttribute('aria-label',label);
+  b.onclick=async()=>{
+    if(!current(ctx)||b.disabled)return;
+    b.disabled=true;
+    try{
+      const done=await fn();
+      if(current(ctx)){
+        await refresh(typeof done==='string'?done:'Updated.');
+        // #32: the refresh replaced the button that had focus; keep keyboard users on the result, not the page top.
+        // refresh() starts a new generation, so check that the same person is still signed in.
+        if(session&&session.persona===ctx.persona&&!b.isConnected&&(!document.activeElement||document.activeElement===document.body))$('msg').focus();
+      }
+    }catch(e){
+      if(current(ctx)){message(e.message,true);b.disabled=false}
+    }
+  };
+  return b;
+}
+function field(labelText,input){let l=el('label',labelText);l.append(input);return l}
+function input(type,value='',attrs={}){let i=el('input','');i.type=type;i.value=value;for(let k in attrs)i.setAttribute(k,attrs[k]);return i}
+function select(options,value){let s=el('select','');for(let [v,t] of options){let o=el('option',t);o.value=v;s.append(o)}s.value=value??(options[0]?options[0][0]:'');return s}
+const NV='Not verified';
+const fee=(a,b)=>a==null?'Fee: '+NV:(a===b?'Fee: ₱'+a:'Fee: ₱'+a+'–₱'+b);
+const plural=(n,one,many)=>n+' '+(n===1?one:many);
+const day=epoch=>new Date(epoch*1000).toLocaleDateString('en-PH',{timeZone:'Asia/Manila',day:'numeric',month:'short',year:'numeric'});
+function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
+function show(f){focus=f;refresh()}
+function card(title,lines,button,label){
+  let c=el('article','');c.className='card';c.append(el('h4',title));
+  for(let l of lines)if(l)c.append(typeof l==='string'?el('p',l):l);
+  let b=el('button',button);b.setAttribute('aria-label',label);c.append(b);return [c,b];
+}
+function verified(text){let p=el('p',text);p.className='unverified';return p}
+
+/* ---- Directory (contract §7.5, §10.8, §10.9) ---- */
+function renderDirectory(ctx,hospitals,physicians){
+  $('hospitals').replaceChildren();$('physicians').replaceChildren();
+  if(focus&&!focus.physician)physicians=physicians.filter(p=>p.hospital_id===focus.hospital_id);
+  if(!hospitals.length)$('hospitals').append(el('p','No hospitals match this specialty or city.'));
+  for(let h of hospitals){
+    let [c,b]=card(h.name,[h.city,h.specialties.length?h.specialties.join(', '):'No listed specialties',
+      plural(h.physician_count,'doctor','doctors')+' · '+plural(h.slots_available,'open appointment','open appointments'),
+      unconfirmed(h.slots_unconfirmed),verified('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name);
+    b.onclick=()=>{if(current(ctx))show({hospital_id:h.id,label:h.name})};
+    $('hospitals').append(c);
+  }
+  if(!physicians.length)$('physicians').append(el('p',focus?'No doctors listed at '+focus.label+' for this search.':'No doctors match this specialty or city.'));
+  for(let p of physicians){
+    const open=p.slots_available?plural(p.slots_available,'open appointment','open appointments'):'No open appointments listed';
+    const listed=p.listed_by?'Listed by '+p.listed_by+(p.listing_updated_epoch?', updated '+day(p.listing_updated_epoch):''):null;
+    let [c,b]=card(p.name,[p.specialty,p.hospital+' · '+p.city,
+      p.fee_php_min==null?verified(fee(null)):fee(p.fee_php_min,p.fee_php_max),
+      open,unconfirmed(p.slots_unconfirmed),listed,verified('HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital);
+    b.onclick=()=>{if(current(ctx))show({hospital_id:p.hospital_id,physician:p.name,specialty:p.specialty,label:p.name+' at '+p.hospital})};
+    if(role(ctx.persona)==='patient'){   // §12.3: a waitlist is per doctor at a hospital, never a reservation
+      let w=action(ctx,'Notify me when a time opens',async()=>{
+        const e=await req(ctx,'/waitlist','POST',{hospital_id:p.hospital_id,physician_id:p.id,idempotency_key:crypto.randomUUID()});
+        return 'You are on the waitlist for '+p.name+' at '+p.hospital+'. When a time opens you get a message in this app. It is not a booking.'+
+          (e.open_slots?' '+plural(e.open_slots,'time is','times are')+' open now.':'');
+      },false,'Notify me when a time opens with '+p.name+' at '+p.hospital);
+      w.className='secondary';c.append(w);
+    }
+    $('physicians').append(c);
+  }
+}
+async function loadDirectory(ctx){
+  // Independent of slots/bookings: a slow directory never delays or overwrites the booking view.
+  $('hospitals').replaceChildren(el('p','Loading hospitals…'));$('physicians').replaceChildren(el('p','Loading doctors…'));
+  const q='?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city);
+  try{
+    const [hospitals,physicians]=await Promise.all([req(ctx,'/hospitals'+q),req(ctx,'/physicians'+q)]);
+    if(current(ctx))renderDirectory(ctx,hospitals,physicians);
+  }catch(e){
+    if(!current(ctx))return;
+    $('hospitals').replaceChildren(el('p','Hospitals could not be loaded.'));$('physicians').replaceChildren(el('p','Doctors could not be loaded.'));
+  }
+}
+
+/* ---- Appointments ---- */
+function focused(slots){
+  $('focus').hidden=!focus;
+  if(!focus)return slots;
+  $('focus-text').textContent='Showing appointments for '+focus.label+' only.';
+  // Name + specialty identify one active listing at a hospital (§10.4 forbids active duplicates).
+  return slots.filter(s=>s.hospital_id===focus.hospital_id&&(!focus.physician||(s.physician===focus.physician&&(!focus.specialty||s.specialty===focus.specialty))));
+}
+const AVAIL={available:'Open',unavailable:'Not available',unconfirmed:'Needs provider confirmation — cannot be held yet'};
+function renderSlots(ctx,slots){
+  slots=focused(slots);
+  $('slots').replaceChildren();
+  if(!slots.length)$('slots').append(el('p',focus?'No open appointments for '+focus.label+'. Show all appointments or try another search.':'No matching appointments. Try another specialty or city.'));
+  for(let s of slots){
+    let row=el('article','');row.className='item';
+    let left=el('div','');
+    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),el('p','Status: '+s.availability+(AVAIL[s.availability]&&s.availability!=='available'?' · '+AVAIL[s.availability]:'')));
+    row.append(left);
+    if(role(ctx.persona)==='patient')row.append(action(ctx,'Request hold',async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:s.id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},s.availability!=='available','Request hold with '+s.physician+', '+s.time_label));
+    $('slots').append(row);
+  }
+}
+
+/* ---- Bookings: states, countdown, reschedule, cancel (A06, A09, A10, A14, A15) ---- */
+const STATE={held:'Held for you — waiting for the hospital to confirm',confirmed:'Confirmed by the hospital',
+  canceled:'Cancelled — the time was released',expired:'Hold expired — the time was released. Request a new hold if you still need it.',
+  rescheduled:'Moved to another time (see the new booking)'};
+const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0');
+function countdown(ctx,item){
+  if(item.state!=='held'||typeof item.expires!=='number')return null;
+  let p=el('p','');p.className='state-held';
+  const t={ctx,node:p,expires:item.expires,id:item.id};
+  paint(t);timers.push(t);return p;
+}
+function paint(t){
+  const left=t.expires-Date.now()/1000;
+  if(left>0){t.node.textContent='Hold expires in '+clock(left)+' unless the hospital confirms it.';return}
+  t.node.textContent='Hold time is up — checking with the hospital…';
+  if(!expiryRefreshed.has(t.id)){expiryRefreshed.add(t.id);expiryCheck.add(t.id);if(current(t.ctx))refresh()}
+}
+if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(current(t.ctx))paint(t)},1000);
+const LIVE=['held','confirmed'];
+function bookingRow(ctx,item,slots){
+  const patient=role(ctx.persona)==='patient', staff=role(ctx.persona)==='staff';
+  let row=el('article','');row.className='item';
+  let left=el('div','');
+  let st=el('p',STATE[item.state]||item.state);st.className=item.state==='held'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
+  // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
+  left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
+  const cd=countdown(ctx,item);if(cd)left.append(cd);
+  left.append(el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id));   // slot id matches the staff schedule
+  row.append(left);
+  let ops=el('div','');ops.className='ops';
+  if(staff&&item.state==='held')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)));
+  if(LIVE.includes(item.state))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
+  if(patient&&LIVE.includes(item.state)){
+    const targets=slots.filter(x=>x.availability==='available'&&x.id!==item.slot_id);
+    if(targets.length){
+      const pick=select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital]));
+      pick.setAttribute('aria-label','New time for booking '+item.id.slice(0,8));
+      ops.append(field('Change to',pick),action(ctx,'Move booking',async()=>{
+        await req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:pick.value,idempotency_key:crypto.randomUUID()});
+        return 'Moved. The new time is held and needs hospital confirmation; your old time was released.'},false,'Move booking '+item.id.slice(0,8)+' to the selected time'));
+    }else ops.append(el('p','No other open times to move to.'));
+  }
+  row.append(ops);return row;
+}
+// Soonest appointment first; a booking with no published time goes last (never guessed).
+const bySoonest=(a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at))||a.id.localeCompare(b.id);
+function renderBookings(ctx,bookings,slots){
+  $('bookings').replaceChildren();
+  if(role(ctx.persona)!=='patient'){   // staff keep one list, newest first (§4 order)
+    if(!bookings.length)$('bookings').append(el('p','No bookings for this persona.'));
+    for(const item of bookings)$('bookings').append(bookingRow(ctx,item,slots));
+    return;
+  }
+  // #58: patients see what is coming first; ended bookings are kept but out of the way.
+  const upcoming=bookings.filter(b=>LIVE.includes(b.state)).sort(bySoonest);
+  const past=bookings.filter(b=>!LIVE.includes(b.state));   // API order: newest first
+  const up=el('section','');up.setAttribute('aria-labelledby','upcoming-h');
+  const uh=el('h3','Upcoming');uh.setAttribute('id','upcoming-h');up.append(uh);
+  if(!upcoming.length)up.append(el('p','No upcoming bookings.'));
+  for(const item of upcoming)up.append(bookingRow(ctx,item,slots));
+  $('bookings').append(up);
+  if(past.length){
+    const d=el('details','');d.setAttribute('id','past-bookings');
+    d.append(el('summary','Past bookings ('+past.length+')'));
+    for(const item of past)d.append(bookingRow(ctx,item,slots));
+    $('bookings').append(d);
+  }
+}
+
+/* ---- Staff schedule workspace (contract §9, §10.7; A16) ---- */
+const manilaInput=iso=>iso?new Date(Date.parse(iso)+8*3600e3).toISOString().slice(0,16):'';
+function scheduleForm(ctx,doctors,slot){
+  const f=$('schedule-form');f.replaceChildren();
+  if(!doctors.length){f.append(el('p','No active doctors on your hospital roster. Ask your hospital admin to add one.'));return}
+  const id=input('text',slot?slot.id:'',{maxlength:'80',pattern:'[a-z0-9-]+','aria-describedby':'slot-id-help'});id.disabled=!!slot;
+  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]),slot?slot.physician_id:undefined);
+  const start=input('datetime-local',slot?manilaInput(slot.starts_at):'');
+  const price=input('number',slot&&slot.fee_php!=null?String(slot.fee_php):'',{min:'0',max:'1000000'});
+  const help=el('p','Slot id: lower-case letters, digits and hyphens. Time is Manila time. Leave the fee blank if it is not known.');help.setAttribute('id','slot-id-help');
+  f.append(el('h3',slot?'Edit '+slot.id:'Publish a new time'),field('Slot id',id),field('Doctor',doc),field('Starts (Manila)',start),field('Fee (₱, optional)',price),
+    action(ctx,slot?'Save changes':'Publish',async()=>{
+      if(!id.value)throw Error('Enter a slot id.');
+      if(!start.value)throw Error('Choose a start time.');
+      await req(ctx,'/staff/slots/'+encodeURIComponent(id.value),'PUT',{physician_id:doc.value,starts_at:start.value+':00+08:00',fee_php:price.value===''?null:Number(price.value)});
+      return slot?'Saved. Patients see the change now.':'Published. Patients can hold this time now.'}),help);
+  if(slot){let c=el('button','Cancel edit');c.className='secondary';c.onclick=()=>{if(current(ctx))scheduleForm(ctx,doctors,null)};f.append(c)}
+}
+function renderSchedule(ctx,schedule,doctors){
+  $('schedule').replaceChildren();
+  scheduleForm(ctx,doctors,null);
+  if(!schedule.length)$('schedule').append(el('p','No times published yet.'));
+  for(let s of schedule){
+    let row=el('article','');row.className='item';
+    let left=el('div','');
+    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · '+s.id),
+      el('p','Status: '+s.status+' · '+(s.fresh?'verified '+day(s.updated_epoch):'needs verification (last verified '+day(s.updated_epoch)+')')));
+    row.append(left);
+    let ops=el('div','');ops.className='ops';
+    ops.append(action(ctx,'Verify',async()=>{await req(ctx,'/staff/slots/'+s.id+'/verify','POST');return 'Verified. This time is confirmed as current.'},false,'Verify '+s.id));
+    let edit=el('button','Edit');edit.className='secondary';edit.setAttribute('aria-label','Edit '+s.id);
+    const locked=s.status==='held'||s.status==='confirmed';edit.disabled=locked;
+    edit.onclick=()=>{if(current(ctx))scheduleForm(ctx,doctors,s)};
+    ops.append(edit);if(locked)ops.append(el('p','Has an active booking; it cannot be changed.'));
+    row.append(ops);$('schedule').append(row);
+  }
+}
+async function loadSchedule(ctx){
+  $('schedule').replaceChildren(el('p','Loading schedule…'));$('schedule-form').replaceChildren();
+  try{
+    const [schedule,doctors]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/hospitals/'+tenant(ctx.persona)+'/physicians')]);
+    if(current(ctx))renderSchedule(ctx,schedule,doctors);
+  }catch(e){if(current(ctx))$('schedule').replaceChildren(el('p','The schedule could not be loaded.'))}
+}
+
+/* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
+const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
+const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder'};
+const when=epoch=>new Date(epoch*1000).toLocaleString('en-PH',{timeZone:'Asia/Manila',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function renderWaitlist(ctx,entries,msgs){
+  $('waitlist').replaceChildren();$('messages').replaceChildren();
+  if(!entries.length)$('waitlist').append(el('p','You are not on any waitlist. Use "Notify me when a time opens" on a doctor.'));
+  for(const w of entries){
+    let row=el('article','');row.className='item';let left=el('div','');
+    left.append(el('h4',w.physician+' at '+w.hospital),el('p',WAIT[w.state]||w.state));
+    if(w.state==='waiting'&&w.open_slots)left.append(el('p',plural(w.open_slots,'time is','times are')+' open now: see Available appointments.'));
+    row.append(left);
+    if(w.state==='waiting'){
+      let ops=el('div','');ops.className='ops';
+      ops.append(action(ctx,'Leave waitlist',async()=>{await req(ctx,'/waitlist/'+w.id+'/leave','POST');return 'You left the waitlist for '+w.physician+' at '+w.hospital+'.'},
+        false,'Leave waitlist for '+w.physician+' at '+w.hospital));
+      row.append(ops);
+    }
+    $('waitlist').append(row);
+  }
+  if(!msgs.length)$('messages').append(el('p','No messages yet.'));
+  for(const m of msgs){
+    let row=el('article','');row.className='item';let left=el('div','');
+    left.append(el('h4',KIND[m.kind]||m.kind),el('p',m.body),el('p','Simulated message, not sent by SMS or e-mail · '+when(m.created)));
+    row.append(left);$('messages').append(row);
+  }
+}
+async function loadWaitlist(ctx){
+  $('waitlist').replaceChildren(el('p','Loading waitlist…'));$('messages').replaceChildren(el('p','Loading messages…'));
+  try{
+    const [entries,msgs]=await Promise.all([req(ctx,'/waitlist'),req(ctx,'/messages')]);
+    if(current(ctx))renderWaitlist(ctx,entries,msgs);
+  }catch(e){
+    if(!current(ctx))return;
+    $('waitlist').replaceChildren(el('p','The waitlist could not be loaded.'));$('messages').replaceChildren(el('p','Messages could not be loaded.'));
+  }
+}
+function renderReminders(ctx){
+  $('reminders').replaceChildren(el('h3','Reminders'),
+    el('p','Create a simulated reminder for each confirmed booking at your hospital in the next 24 hours. Each booking gets one, however often you press this. Nothing is sent by SMS or e-mail.'),
+    action(ctx,'Create 24-hour reminders',async()=>{
+      const r=await req(ctx,'/reminders/simulate','POST');
+      return 'Reminders created: '+r.created+'; already created before: '+r.skipped_duplicates+'. Simulated only: nothing was sent.';
+    }));
+}
+
+/* ---- Hospital admin roster workspace (contract §10.3–10.6, §10.9; A21) ---- */
+function rosterAdd(ctx,specialties){
+  const f=$('roster-add');f.replaceChildren();
+  const name=input('text','',{maxlength:'80'}),spec=select(specialties.map(s=>[s,s]));
+  f.append(el('h3','Add a doctor'),field('Name',name),field('Specialty',spec),
+    action(ctx,'Add doctor',async()=>{if(!name.value.trim())throw Error('Enter the doctor\'s name.');
+      await req(ctx,'/admin/physicians','POST',{name:name.value,specialty:spec.value});return 'Added. Patients can see this doctor now; scheduling staff can publish times.'}));
+}
+function renderRoster(ctx,rows,specialties){
+  rosterAdd(ctx,specialties);
+  $('roster').replaceChildren();
+  if(!rows.length)$('roster').append(el('p','No doctors listed yet.'));
+  for(let d of rows){
+    let row=el('article','');row.className='item'+(d.active?'':' inactive');
+    let left=el('div','');
+    left.append(el('h3',d.name+' — '+d.specialty),
+      el('p',d.active?'Listed · taking bookings':'Inactive · hidden from patients and not taking bookings'),
+      el('p',plural(d.slots_total,'published time','published times')+' · '+plural(d.upcoming_bookings,'active booking','active bookings')+' · updated '+day(d.updated_epoch)));
+    row.append(left);
+    let ops=el('div','');ops.className='ops';
+    const name=input('text',d.name,{maxlength:'80'});name.setAttribute('aria-label','Name for '+d.name);
+    const spec=select(specialties.map(s=>[s,s]),d.specialty);spec.setAttribute('aria-label','Specialty for '+d.name);
+    ops.append(field('Name',name),field('Specialty',spec),
+      action(ctx,'Save',async()=>{await req(ctx,'/admin/physicians/'+d.id,'PATCH',{name:name.value,specialty:spec.value});return 'Saved. The change shows everywhere now.'},false,'Save changes to '+d.name));
+    ops.append(d.active
+      ?action(ctx,'Deactivate',async()=>{await req(ctx,'/admin/physicians/'+d.id+'/deactivate','POST');return d.name+' is hidden from patients and no longer takes bookings.'},false,'Deactivate '+d.name)
+      :action(ctx,'Reactivate',async()=>{await req(ctx,'/admin/physicians/'+d.id+'/reactivate','POST');return d.name+' is listed again. Staff must verify each published time before patients can hold it.'},false,'Reactivate '+d.name));
+    if(d.active&&d.upcoming_bookings)ops.append(el('p','Has active bookings: editing and deactivating are blocked until they end.'));
+    row.append(ops);$('roster').append(row);
+  }
+}
+async function loadRoster(ctx){
+  $('roster').replaceChildren(el('p','Loading roster…'));$('roster-add').replaceChildren();
+  try{
+    const [rows,specialties]=await Promise.all([req(ctx,'/admin/physicians'),req(ctx,'/specialties')]);
+    if(current(ctx))renderRoster(ctx,rows,specialties);
+  }catch(e){if(current(ctx))$('roster').replaceChildren(el('p','The roster could not be loaded.'))}
+}
+
+/* ---- Page ---- */
+async function refresh(successMessage=''){
+  if(!session){clearWorkspace('Sign in to see this.');return}
+  const ctx={generation:++generation,persona:session.persona,specialty:$('specialty').value,city:$('city').value};
+  const r=role(ctx.persona);
+  timers=[];
+  // Remove old identities, query results and controls before making network requests.
+  $('slots').replaceChildren(el('p','Loading appointments…'));
+  $('bookings').replaceChildren(el('p','Loading bookings…'));
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
+  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();
+  $('roster-section').hidden=r!=='admin';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
+  $('appointments-section').hidden=r==='admin';$('bookings-section').hidden=r==='admin';
+  message(successMessage||'Loading…');
+  loadDirectory(ctx);
+  if(r==='staff'){loadSchedule(ctx);renderReminders(ctx)}
+  if(r==='patient')loadWaitlist(ctx);
+  if(r==='admin'){loadRoster(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
+  try{
+    const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
+    if(!current(ctx))return;
+    const bookings=await req(ctx,'/bookings');
+    if(!current(ctx))return;
+    // Render only after both responses belong to the same active context.
+    renderSlots(ctx,slots);renderBookings(ctx,bookings,slots);
+    if(!current(ctx))return;   // an ended countdown may already have started a newer refresh
+    // A countdown only prompts a check; the message reports the server's state (a hold may have been confirmed meanwhile).
+    const checked=bookings.filter(b=>expiryCheck.has(b.id)&&b.state!=='held');for(const b of checked)expiryCheck.delete(b.id);
+    const note=checked.map(b=>b.state==='expired'?'Your hold expired and the time was released.':b.state==='confirmed'?'Good news: the hospital confirmed your booking.':'')
+      .find(Boolean);
+    message(successMessage||note||'');
+  }catch(e){
+    if(!current(ctx)||e instanceof SignedOut)return;
+    $('slots').replaceChildren(el('p','Appointments could not be loaded.'));
+    $('bookings').replaceChildren(el('p','Bookings could not be loaded.'));
+    message(e.message,true);
+  }
+}
+$('search').onclick=()=>{focus=null;refresh()};
+$('focus-clear').onclick=()=>{focus=null;refresh()};
+// Choosing a persona signs in as that persona. Locally that happens at once; hosted mode waits for
+// the passcode and the Sign in button.
+$('persona').onchange=()=>{focus=null;if(authMode==='local')signIn($('persona').value);else{++signinSeq;signedOut('Enter the demo passcode and choose Sign in.');$('msg').className=''}};
+$('signin').onclick=()=>{focus=null;signIn($('persona').value)};
+$('signout').onclick=()=>{focus=null;signOut()};
+async function start(){
+  const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
+  showWho();clearWorkspace('Loading…');
+  try{const h=await call('/health');if(h.ok&&h.v.auth_mode)authMode=h.v.auth_mode}catch(e){}
+  $('passcode-wrap').hidden=authMode!=='hosted';
+  if(seq!==signinSeq)return;
+  const s=await call('/session').catch(()=>({ok:false,v:{}}));
+  if(seq!==signinSeq)return;
+  if(s.ok){session=s.v;$('persona').value=s.v.persona;showWho();return refresh()}
+  if(authMode==='local')return signIn($('persona').value);   // the local demo opens signed in as the first persona
+  signedOut('Sign in required. Enter the demo passcode and choose Sign in.');$('msg').className='';
+}
+start();
+</script></html>

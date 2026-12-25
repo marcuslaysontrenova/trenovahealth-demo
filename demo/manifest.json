@@ -1,0 +1,27 @@
+{
+  "build": "0357482",
+  "built_at": "2026-12-25T09:44:40Z",
+  "pyodide": "0.27.7",
+  "pyodide_packages": [
+    "annotated-types",
+    "anyio",
+    "idna",
+    "openssl",
+    "pydantic",
+    "pydantic-core",
+    "sniffio",
+    "sqlite3",
+    "ssl",
+    "typing-extensions"
+  ],
+  "wheels": [
+    "fastapi-0.115.12-py3-none-any.whl",
+    "starlette-0.46.2-py3-none-any.whl"
+  ],
+  "app_files": [
+    "__init__.py",
+    "main.py",
+    "index.html"
+  ],
+  "download_mb": 19
+}
