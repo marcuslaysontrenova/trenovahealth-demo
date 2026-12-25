@@ -22,7 +22,7 @@ This repository holds only the built site; it is updated by hand for each review
 | CPython standard library (in `pyodide/python_stdlib.zip`) | PSF License | https://github.com/python/cpython |
 | FastAPI 0.115.12 (`wheels/`) | MIT | https://github.com/fastapi/fastapi |
 | Starlette 0.46.2 (`wheels/`) | BSD-3-Clause | https://github.com/encode/starlette |
-| Pyodide packages: annotated-types 0.6.0, anyio 4.9.0, idna 3.7, openssl 1.1.1w, pydantic 2.10.5, pydantic-core 2.27.2, sniffio 1.3.1, sqlite3 1.0.0, ssl 1.0.0, typing-extensions 4.11.0 | each under its own licence (MIT, Apache-2.0, BSD or PSF) | see https://pypi.org |
+| Pyodide packages: annotated-types 0.6.0, anyio 4.9.0, idna 3.7, openssl 1.1.1w, pydantic 2.10.5, pydantic-core 2.27.2, sniffio 1.3.1, sqlite3 1.0.0, ssl 1.0.0, typing-extensions 4.11.0 | each under its own licence (MIT, Apache-2.0, BSD-style or PSF; OpenSSL 1.1.1 under the OpenSSL/SSLeay licence) | https://pypi.org and https://www.openssl.org |
 
 These files are redistributed unmodified; their source is available at the links above.
 
