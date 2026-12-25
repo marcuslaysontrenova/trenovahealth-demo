@@ -106,6 +106,7 @@ def init():
                 if cur.rowcount==1: seed_start(s,row[0],row[4])   # #44: only when the seed row is created
             migrate_physicians(s)
             migrate_affiliations(s)
+            migrate_booking_appointments(s)
     finally: c.close()
 def physician_id(name):
     """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
@@ -189,17 +190,23 @@ def waitlist_booked(c,patient,slot_id):
     if s: c.execute("UPDATE waitlist SET state='booked',updated=? WHERE patient_id=? AND hospital_id=? AND physician_id=? AND state='waiting'",
                     (time.time(),patient,s["hospital_id"],s["physician_id"]))
 def released_holds(c, patient, since, slot=None):
-    """Holds this patient let go without confirmation (expired, or cancelled while still held) since `since`.
+    """Holds this patient let go without confirmation since `since`: expired, cancelled while still held,
+    or moved to another time while still held (Codex, RC-1 review #81: moving back and forth renewed the
+    hold for free).
 
-    Contract §3.1 (#43). The release time is the audit timestamp of the expiry or cancel, so a hold
-    reaped late (lazily) counts from when it was reaped, which only ever lengthens the cooldown.
+    Contract §3.1 (#43). The release time is the audit timestamp of the expiry, cancel or move, so a hold
+    reaped late (lazily) counts from when it was reaped, which only ever lengthens the cooldown. A move
+    counts against the slot it left. A booking that was ever confirmed is never a released hold.
     """
+    never_confirmed="NOT EXISTS(SELECT 1 FROM audit x WHERE x.entity=b.id AND x.action='confirm')"
     q=("SELECT count(DISTINCT b.id) FROM bookings b JOIN audit a ON a.entity=b.id AND a.action IN ('hold_expired','cancel') "
-       "WHERE b.patient_id=? AND b.state IN ('expired','canceled') AND a.ts>? "
-       "AND NOT EXISTS(SELECT 1 FROM audit x WHERE x.entity=b.id AND x.action='confirm')")
+       "WHERE b.patient_id=? AND b.state IN ('expired','canceled') AND a.ts>? AND "+never_confirmed)
+    m=("SELECT count(DISTINCT b.id) FROM bookings b JOIN bookings n ON n.rescheduled_from=b.id "
+       "JOIN audit a ON a.entity=n.id AND a.action='reschedule' "
+       "WHERE b.patient_id=? AND b.state='rescheduled' AND a.ts>? AND "+never_confirmed)
     args=[patient,since]
-    if slot is not None: q+=" AND b.slot_id=?"; args.append(slot)
-    return c.execute(q,args).fetchone()[0]
+    if slot is not None: q+=" AND b.slot_id=?"; m+=" AND b.slot_id=?"; args.append(slot)
+    return c.execute(q,args).fetchone()[0]+c.execute(m,args).fetchone()[0]
 def check_hold_fairness(c, patient, slot):
     """Contract §3.1: stop one patient locking a slot by cycling holds (expire or cancel, then re-hold)."""
     now=time.time()
@@ -210,6 +217,25 @@ def migrate_bookings(c):
     """Contract §4/§8, idempotent: bookings.rescheduled_from links a moved booking to its source."""
     if "rescheduled_from" not in {r["name"] for r in c.execute("PRAGMA table_info(bookings)")}:
         c.execute("ALTER TABLE bookings ADD COLUMN rescheduled_from TEXT REFERENCES bookings(id)")
+APPT_COLS=("appt_physician_id","appt_starts_at","appt_start_label")
+def migrate_booking_appointments(c):
+    """Codex, RC-3 review (#85), idempotent: a booking keeps the appointment it was made for.
+
+    Staff may retime or reassign a slot once its booking is released, so history must not be read through the
+    slot's current values. The doctor's *id* and the time are copied when the booking is made; names and
+    specialties are still resolved through that id (§10.5), so renaming the same doctor shows everywhere.
+    Rows from before this column are back-filled from their slot, the best record that exists.
+    """
+    cols={r["name"] for r in c.execute("PRAGMA table_info(bookings)")}
+    for col,kind in zip(APPT_COLS,("TEXT REFERENCES physicians(id)","REAL","TEXT")):
+        if col not in cols: c.execute(f"ALTER TABLE bookings ADD COLUMN {col} {kind}")
+    c.execute("""UPDATE bookings SET appt_physician_id=(SELECT physician_id FROM slots WHERE slots.id=bookings.slot_id),
+                 appt_starts_at=(SELECT starts_at FROM slots WHERE slots.id=bookings.slot_id),
+                 appt_start_label=(SELECT start_label FROM slots WHERE slots.id=bookings.slot_id)
+                 WHERE appt_physician_id IS NULL AND appt_starts_at IS NULL AND appt_start_label IS NULL""")
+def appointment(slot):
+    """The occurrence a new booking records: (doctor id, start time, start label) from the slot row."""
+    return (slot["physician_id"],slot["starts_at"],slot["start_label"])
 def migrate_slots(c):
     """Contract §9, idempotent: slots.starts_at (UTC epoch seconds; NULL = time not published)."""
     if "starts_at" not in {r["name"] for r in c.execute("PRAGMA table_info(slots)")}:
@@ -284,7 +310,7 @@ def identity(request: Request, x_demo_persona: str|None=Header(None), x_session_
     if auth_mode()!="local": fail(401,"Sign in required")      # A13: no header bypass outside local mode
     if x_demo_persona not in DEMO: fail(401,"Local demo persona required")
     return DEMO[x_demo_persona]
-def rowdict(row): return dict(row) if row else None
+def rowdict(row): return {k:v for k,v in dict(row).items() if k not in APPT_COLS} if row else None   # internal snapshot stays internal
 @asynccontextmanager
 async def lifespan(app):
     # A01: migrate and seed at startup, so a broken schema stops the server instead of failing a later click.
@@ -435,12 +461,16 @@ def hold(body:Hold,id=Depends(identity)):
         if is_past(s): fail(409,"Slot time has passed")
         check_hold_fairness(c,actor,body.slot_id)
         # Counted under BEGIN IMMEDIATE after expire(), so concurrent holds by one patient serialize
-        # here and expired holds do not count against the limit.
-        active=c.execute("SELECT count(*) FROM bookings WHERE patient_id=? AND state IN ('held','confirmed')",(actor,)).fetchone()[0]
+        # here and expired holds do not count against the limit. A confirmed appointment whose time has
+        # passed no longer counts (Codex, RC-2 review #83); it stays in history unchanged.
+        active=c.execute("SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.patient_id=? "
+                         "AND (b.state='held' OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL OR COALESCE(b.appt_starts_at,s.starts_at)>?)))",
+                         (actor,time.time())).fetchone()[0]
         if active>=MAX_ACTIVE_PER_PATIENT: fail(409,"Active booking limit reached")
         bid=str(uuid.uuid4())
         try:
-            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created) VALUES(?,?,?,?,?,?,?)",(bid,body.slot_id,actor,"held",time.time()+HOLD_TTL,body.idempotency_key,time.time()))
+            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created,appt_physician_id,appt_starts_at,appt_start_label) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (bid,body.slot_id,actor,"held",time.time()+HOLD_TTL,body.idempotency_key,time.time())+appointment(s))
         except sqlite3.IntegrityError: fail(409,"Slot already held or confirmed")
         audit(c,actor,"hold",bid)
         waitlist_booked(c,actor,body.slot_id)
@@ -451,15 +481,20 @@ def list_bookings(id=Depends(identity)):
     if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
     with tx() as c:
         expire(c)
-        # §4: each booking carries its appointment, resolved at read time through the roster (like /slots),
-        # so it reads correctly whatever the patient is searching for and after a doctor is renamed.
-        where,arg=("b.patient_id=?",actor) if role=="patient" else ("v.hospital_id=?",tenant)
-        rows=c.execute("SELECT b.*,v.dspec specialty,v.hospital_id,v.dname physician,v.hospital_name hospital,"
-                       "v.starts_at slot_starts_at,v.start_label FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
+        # §4: each booking carries its own appointment: the doctor and time it was made for (RC-3 review #85), so
+        # staff editing a released slot never rewrites history. Names and specialties are resolved at read time
+        # through the doctor's id (§10.5), so a renamed doctor reads correctly everywhere.
+        where,arg=("b.patient_id=?",actor) if role=="patient" else ("s.hospital_id=?",tenant)
+        rows=c.execute("SELECT b.*,COALESCE(a.specialty,p.specialty,s.specialty) specialty,s.hospital_id,"
+                       "COALESCE(p.name,s.physician) physician,h.name hospital "
+                       "FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN hospitals h ON h.id=s.hospital_id "
+                       "LEFT JOIN physicians p ON p.id=b.appt_physician_id "
+                       "LEFT JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=b.appt_physician_id "
                        "WHERE "+where+" ORDER BY b.created DESC",(arg,)).fetchall()
         out=[]
         for r in rows:
-            d=dict(r); slot={"starts_at":d.pop("slot_starts_at"),"start_label":d.pop("start_label")}
+            d=dict(r); d.pop("appt_physician_id")
+            slot={"starts_at":d.pop("appt_starts_at"),"start_label":d.pop("appt_start_label")}
             d["starts_at"]=iso_utc(slot["starts_at"]); d["time_label"]=time_label(slot)
             # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so
             # staff get the appointment but never who it is for, nor anything that links one patient's bookings.
@@ -511,6 +546,9 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         src=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
         if not src: fail(404,"Booking not found")
         if src["state"] not in {"held","confirmed"}: fail(409,"Booking not reschedulable")
+        # A past appointment no longer counts toward the cap, so moving it forward would create an extra active
+        # booking (Codex, #84/#85). A visit whose time has passed cannot be moved.
+        if is_past(c.execute("SELECT starts_at FROM slots WHERE id=?",(src["slot_id"],)).fetchone() or {"starts_at":None}): fail(409,"Appointment time has passed")
         if src["slot_id"]==body.slot_id: fail(409,"Booking already uses this slot")
         s=c.execute("SELECT * FROM slots WHERE id=?",(body.slot_id,)).fetchone()
         if not s: fail(404,"Slot not found")
@@ -521,8 +559,8 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         c.execute("UPDATE bookings SET state='rescheduled' WHERE id=?",(bid,))
         nid=str(uuid.uuid4()); now=time.time()
         try:
-            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created,rescheduled_from) VALUES(?,?,?,?,?,?,?,?)",
-                      (nid,body.slot_id,actor,"held",now+HOLD_TTL,body.idempotency_key,now,bid))
+            c.execute("INSERT INTO bookings(id,slot_id,patient_id,state,expires,idem,created,rescheduled_from,appt_physician_id,appt_starts_at,appt_start_label) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      (nid,body.slot_id,actor,"held",now+HOLD_TTL,body.idempotency_key,now,bid)+appointment(s))
         except sqlite3.IntegrityError: fail(409,"Slot already held or confirmed")
         audit(c,actor,"reschedule",nid)
         waitlist_booked(c,actor,body.slot_id)

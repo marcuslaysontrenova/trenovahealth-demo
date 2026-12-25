@@ -1,67 +1,294 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrenovaHealth · Book hospital appointments</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
 <style>
-:root{font-family:system-ui,sans-serif;color:#142d39;background:#f1f6f7}body{margin:0}header{background:#144b55;color:white;padding:30px max(24px,calc((100% - 1100px)/2));}header h1{margin:0;font-size:34px;letter-spacing:-1px}header p{margin:6px 0 0;color:#dfedee}main{max-width:1060px;margin:auto;padding:24px}.notice{border-left:4px solid #cc8b00;background:#fff6d8;padding:12px;border-radius:5px}h2{margin-top:28px}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:16px;background:white;border-radius:8px}label{display:flex;flex-direction:column;gap:4px;font-size:13px}input,select,button{font:inherit;padding:10px;border:1px solid #b7cdd0;border-radius:6px}button{background:#146a64;color:white;cursor:pointer}button.secondary{background:white;color:#146a64;border-color:#146a64}button:disabled{background:#8b9b9b;color:white;border-color:#8b9b9b;cursor:not-allowed}.item{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:18px;display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0}.item h3{margin:0 0 6px}.item p{margin:4px 0;color:#526971}.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.status{font-weight:bold;color:#146a64}.state-held{color:#8a5a00;font-weight:bold}.state-confirmed{color:#146a64;font-weight:bold}.state-ended{color:#6b5b5b;font-weight:bold}.err{color:#a72727}footer{padding:20px;color:#546b76}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.card{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:4px}.card h4{margin:0}.card p{margin:2px 0;color:#526971;font-size:14px}.card button{margin-top:6px;align-self:flex-start}.unverified{color:#7a4f00}.inactive{border-style:dashed;border-color:#7d8f93;background:#f4f6f6}.inactive h3::after{content:' (inactive)';font-weight:normal;color:#526971}.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#e3f0f1;padding:8px 12px;border-radius:6px}[hidden]{display:none!important}header .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}button.ghost{background:transparent;border-color:#cfe3e4;color:#fff}#home{margin-bottom:8px}.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center;background:linear-gradient(135deg,#ffffff,#e6f4f3);border-radius:16px;padding:28px;margin-bottom:8px}.eyebrow{margin:0;color:#146a64;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:13px}.hero-h{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 12px;letter-spacing:-.5px}.hero-p{color:#3d5660;margin:0 0 18px;line-height:1.5}.hero-ops{display:flex;gap:10px;flex-wrap:wrap}.hero-ops button{padding:12px 18px;font-weight:600}.scene{width:100%;height:auto;display:block}.home-h{margin:30px 0 12px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;color:#142d39;border:0;border-radius:14px;padding:16px;font-weight:700;font-size:17px;transition:transform .15s}.tile:hover{transform:translateY(-3px)}.tile svg{width:44px;height:44px;margin-bottom:6px}.tile span{font-weight:400;font-size:13px;color:#3d5660}.t1{background:#fde4e1}.t2{background:#e0effb}.t3{background:#dff3ea}.t4{background:#efe8fb}.steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.steps li{background:#fff;border:1px solid #d8e5e7;border-radius:14px;padding:18px}.steps h3{margin:8px 0 6px}.steps p{margin:0;color:#526971;line-height:1.45}.steps b{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#146a64;color:#fff}.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.role{background:#144b55;color:#fff;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px}.role h3{margin:0}.role p{margin:0 0 8px;color:#dfedee;flex:1;line-height:1.45}.role button{background:#fff;color:#144b55;border-color:#fff;font-weight:600;align-self:flex-start}.trust{margin:22px 0 6px;color:#3d5660;font-size:14px;text-align:center}.avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#dff3ea;color:#146a64;font-weight:700}.avatar::before{content:attr(data-i)}.avatar.hosp{border-radius:10px;background:#e0effb;color:#144b55}.card .head{display:flex;gap:10px;align-items:center}.card{border-radius:12px;box-shadow:0 1px 3px rgba(20,45,57,.06)}.ambulance{animation:drive 7s linear infinite}.siren{animation:blink .6s steps(2) infinite}.ecg{stroke-dasharray:200;animation:beat 2.4s linear infinite}.cloud{animation:float 9s ease-in-out infinite alternate}.person{animation:bob 3s ease-in-out infinite}.p2{animation-delay:-1.5s}.slip{animation:pop 4s ease-in-out infinite}.cross{transform-box:fill-box;transform-origin:center;animation:pulse 2.4s ease-in-out infinite}@keyframes drive{from{transform:translate(-90px,196px)}to{transform:translate(420px,196px)}}@keyframes blink{50%{fill:#3a7bd5}}@keyframes beat{from{stroke-dashoffset:200}to{stroke-dashoffset:-200}}@keyframes float{to{transform:translateX(40px)}}@keyframes bob{50%{translate:0 -3px}}@keyframes pop{0%,100%{opacity:.35}40%,80%{opacity:1}}@keyframes pulse{50%{transform:scale(1.12)}}@media(prefers-reduced-motion:reduce){.scene *{animation:none!important}.ambulance{transform:translate(20px,196px)}.tile{transition:none}}@media(max-width:700px){.hero{grid-template-columns:1fr;padding:20px}}.form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;margin:10px 0}button:focus-visible,input:focus-visible,select:focus-visible,#msg:focus-visible{outline:3px solid #efb43a}@media(max-width:600px){.item{align-items:stretch;flex-direction:column}}
-</style><header><div class="bar"><div><h1>TrenovaHealth</h1><p>Find participating hospitals, doctors and open appointment times</p></div><button id="home-open" class="ghost" hidden>About TrenovaHealth</button></div></header><main>
+:root{--bg:#f5f7fa;--surface:#fff;--surface-2:#f0f4f8;--ink:#0d1b2a;--muted:#4f5e70;--line:#e1e7ef;--brand:#0a5c66;--brand-2:#0e7c86;--brand-soft:#e6f3f4;--on-brand:#fff;--navy:#0b2540;--held:#8a4b00;--held-bg:#fff4e0;--ok:#0d6b43;--ok-bg:#e4f5ec;--end:#5b6472;--end-bg:#eef0f3;--err:#b42318;--info-bg:#eef4fb;--info-line:#c9dbf0;--shadow:0 1px 2px rgba(13,27,42,.05),0 4px 16px rgba(13,27,42,.06);--focus:#e0a400;
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+:root[data-theme=dark]{--bg:#0a111c;--surface:#111b2a;--surface-2:#16233a;--ink:#e8eef6;--muted:#a7b4c6;--line:#24344d;--brand:#5fd0c6;--brand-2:#7fdcd3;--brand-soft:#123236;--on-brand:#062221;--navy:#07101c;--held:#ffc46b;--held-bg:#3a2a0c;--ok:#6fe0a8;--ok-bg:#0f3324;--end:#b3bcc9;--end-bg:#1c2738;--err:#ff8a80;--info-bg:#13233a;--info-line:#2a4466;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}
+h1,h2,h3,h4{letter-spacing:-.01em;line-height:1.25}
+a{color:var(--brand)}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* App bar */
+header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
+header .bar{max-width:1160px;margin:auto;padding:12px 24px;display:flex;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;min-width:0}
+.brand svg{width:34px;height:34px;flex:none}
+header h1{margin:0;font-size:19px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
+header .tagline{margin:0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav{display:flex;align-items:center;gap:4px}
+button.navlink,button.ghost{background:transparent;color:var(--muted);border:0;font-weight:600;padding:8px 12px;border-radius:8px}
+button.navlink:hover,button.ghost:hover{background:var(--surface-2);color:var(--ink)}
+button.icon{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px;border-radius:10px;line-height:0}
+button.icon svg{width:18px;height:18px}
+main{padding:24px 24px 40px}
+main>*:not(#home){max-width:1112px;margin-left:auto;margin-right:auto}
+section,#home,#persona,#workspace>section{scroll-margin-top:76px}
+/* Controls */
+input,select,button,textarea{font:inherit}
+input,select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);min-height:42px}
+input::placeholder{color:#6b7787}
+input,select{max-width:100%}
+.ops>*,.ops label,.item>div{min-width:0;max-width:100%}
+.item>div:first-child{flex:1}
+label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
+button{padding:10px 16px;border:1px solid var(--brand);border-radius:10px;background:var(--brand);color:var(--on-brand);font-weight:650;cursor:pointer;min-height:42px;transition:background .15s,box-shadow .15s,transform .05s}
+button:hover{background:var(--brand-2);border-color:var(--brand-2)}
+button:active{transform:translateY(1px)}
+button.secondary{background:var(--surface);color:var(--brand);border-color:var(--line)}
+button.secondary:hover{border-color:var(--brand);background:var(--brand-soft)}
+button:disabled,button:disabled:hover{background:var(--end-bg);color:#5b6472;border-color:var(--line);cursor:not-allowed}
+:root[data-theme=dark] button:disabled{color:#b3bcc9}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,#msg:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.toolbar,.form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.form{margin:12px 0}
+.form h3{flex-basis:100%;margin:0 0 2px;font-size:16px}
+.form>p{flex-basis:100%;margin:0;color:var(--muted);font-size:13.5px}
+/* Notices: calm, not alarming */
+.notice{display:flex;gap:10px;align-items:flex-start;background:var(--info-bg);border:1px solid var(--info-line);color:var(--ink);padding:12px 14px;border-radius:12px;font-size:14px;margin:12px 0}
+.notice::before{content:"i";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--brand);color:var(--on-brand);font:700 12px/1 Georgia,serif;margin-top:1px}
+/* Account strip */
+.account{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
+.account .toolbar{padding:10px 12px;box-shadow:none;align-items:center}
+.account .toolbar label{flex-direction:row;align-items:center;gap:8px}
+#who{margin:0;color:var(--muted);font-size:14px}
+#msg{margin:8px 0;padding:0;font-weight:600;color:var(--ok)}
+#msg:not(:empty){padding:10px 14px;background:var(--ok-bg);border-radius:10px}
+#msg.err{color:var(--err);background:#fdecea}
+:root[data-theme=dark] #msg.err{background:#3a1512}
+/* Sections */
+#workspace>section{margin-top:34px}
+.sec-h{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+section h2{margin:0;font-size:24px;font-weight:750}
+section h3{font-size:17px}
+.sub{margin:4px 0 0;color:var(--muted)}
+/* Cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow);transition:box-shadow .2s,transform .2s,border-color .2s}
+.card:hover{border-color:color-mix(in srgb,var(--brand) 35%,var(--line));transform:translateY(-1px)}
+.card h4{margin:0;font-size:16.5px}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.card .head{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.card .head p{font-size:13.5px}
+.card .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.card .meta{font-size:12.5px;color:var(--muted);margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
+.card .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.card .acts button{flex:1 1 auto}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:600}
+.chip.brand{background:var(--brand-soft);color:var(--brand)}
+.stats{display:flex;gap:18px;margin:6px 0}
+.stats b{display:block;font-size:20px;color:var(--ink)}
+.stats span{font-size:12.5px;color:var(--muted)}
+.avatar{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--navy));color:#fff;font-weight:700;font-size:16px;letter-spacing:.02em}
+:root[data-theme=dark] .avatar{background:linear-gradient(135deg,#0e7c86,#1d3a5f)}
+.avatar::before{content:attr(data-i)}
+.avatar.hosp{border-radius:12px;background:var(--brand-soft);color:var(--brand)}
+.avatar.hosp::before{content:none}
+.avatar svg{width:24px;height:24px}
+.unverified{color:var(--muted)}
+/* Rows: appointments, bookings, schedule, roster */
+.item{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;gap:16px;align-items:center;justify-content:space-between;margin:10px 0;box-shadow:var(--shadow)}
+.item h3,.item h4{margin:0 0 4px;font-size:16px}
+.item p{margin:2px 0;color:var(--muted);font-size:14px}
+.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:flex-end}
+.ops label{font-weight:600}
+.state-held,.state-confirmed,.state-ended{display:inline-block;font-weight:650;font-size:13px;padding:3px 10px;border-radius:999px;margin:6px 0 2px!important}
+.state-held{color:var(--held)!important;background:var(--held-bg)}
+.state-confirmed{color:var(--ok)!important;background:var(--ok-bg)}
+.state-ended{color:var(--end)!important;background:var(--end-bg)}
+.booking{border-left:4px solid var(--line)}
+.booking.held{border-left-color:#d48806}.booking.confirmed{border-left-color:#12a15b}
+.ref{font-size:12.5px!important;font-variant-numeric:tabular-nums}
+.inactive{border-style:dashed;background:var(--surface-2)}
+.inactive h3::after{content:' (inactive)';font-weight:normal;color:var(--muted)}
+.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--brand-soft);padding:10px 14px;border-radius:12px;margin:0 0 10px}
+.focus button{min-height:34px;padding:6px 12px}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
+/* Appointments: date strip and time groups */
+.days{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:thin}
+.day{flex:none;display:flex;flex-direction:column;align-items:center;gap:0;min-width:74px;padding:8px 12px;border-radius:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);font-weight:600;line-height:1.2;min-height:0}
+.day small{font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.day b{font-size:18px}
+.day span{font-size:11.5px;color:var(--muted);font-weight:500}
+.day:hover{background:var(--brand-soft);border-color:var(--brand)}
+.day[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.day[aria-pressed=true] small,.day[aria-pressed=true] span{color:var(--on-brand)}
+.dayhead{margin:18px 0 4px;font-size:15px;color:var(--ink)}
+.part{margin:10px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.slot{display:grid;grid-template-columns:84px 1fr auto;align-items:center}
+.slot .t{font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink)}
+.slot .t small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.slot .fee{font-weight:700;color:var(--ink)}
+.avail{display:inline-block;font-size:12.5px;font-weight:650;padding:2px 9px;border-radius:999px;margin-top:4px}
+.avail.available{background:var(--ok-bg);color:var(--ok)}
+.avail.unavailable{background:var(--end-bg);color:var(--end)}
+.avail.unconfirmed{background:var(--held-bg);color:var(--held)}
+/* Front page */
+#home{margin:-24px -24px 0;padding:0}
+.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 400px at 80% -10%,rgba(95,208,198,.28),transparent),linear-gradient(135deg,#0b2540 0%,#0a3d4f 55%,#0a5c66 100%);color:#fff;padding:64px max(24px,calc((100% - 1064px)/2)) 72px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0;color:#bfe9e4;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12.5px}
+.eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:#5fd0c6;box-shadow:0 0 0 4px rgba(95,208,198,.25)}
+.hero-h{font-size:clamp(32px,4.6vw,52px);line-height:1.06;margin:14px 0 16px;letter-spacing:-.035em;font-weight:800}
+.hero-h em{font-style:normal;color:#8be3da}
+.hero-p{color:#d4e4ea;margin:0 0 26px;font-size:17px;max-width:540px}
+.hero-ops{display:flex;gap:12px;flex-wrap:wrap}
+.hero-ops button{padding:13px 22px;font-size:15.5px;border-radius:12px}
+.hero #try-patient{background:#fff;color:#0b2540;border-color:#fff}
+.hero #try-patient:hover{background:#e6f6f4}
+.hero #try-how{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
+.hero #try-how:hover{background:rgba(255,255,255,.1)}
+.assure{display:flex;flex-wrap:wrap;gap:8px 22px;margin:28px 0 0;padding:0;list-style:none;color:#cfe3e8;font-size:14px}
+.assure li{display:flex;align-items:center;gap:8px}
+.assure svg{width:16px;height:16px;color:#5fd0c6}
+/* Product preview (sample data, not a screenshot of real people) */
+.preview-ui{position:relative;justify-self:center;width:min(440px,100%)}
+.pv{background:#fff;color:#0d1b2a;border-radius:18px;box-shadow:0 24px 60px rgba(3,15,30,.45);padding:18px}
+.pv+.pv{margin-top:14px}
+.pv-main{position:relative;z-index:1;transform:rotate(-1.2deg)}
+.pv-side{position:relative;z-index:1}
+.pv-side{margin-left:44px;transform:rotate(1deg);animation:rise 6s ease-in-out infinite alternate}
+.pv .row{display:flex;align-items:center;gap:12px}
+.pv .who{flex:1}
+.pv .who b{display:block;font-size:15px}
+.pv .who span{font-size:13px;color:#4f5e70}
+.pv .pill{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#e4f5ec;color:#0d6b43}
+.pv .when{display:flex;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid #e1e7ef;font-size:13.5px;color:#4f5e70}
+.pv .when b{color:#0d1b2a}
+.pv h5{margin:0 0 10px;font-size:13px;color:#4f5e70;text-transform:uppercase;letter-spacing:.06em}
+.pv .times{display:flex;flex-wrap:wrap;gap:8px}
+.pv .times span{padding:7px 12px;border:1px solid #e1e7ef;border-radius:10px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.pv .times span.on{background:#0a5c66;border-color:#0a5c66;color:#fff}
+.pv .av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#0a5c66,#0b2540);color:#fff;font-weight:700}
+.pulse{z-index:2;position:absolute;right:-6px;top:-10px;display:flex;align-items:center;gap:8px;background:#fff;color:#0d1b2a;padding:8px 12px;border-radius:999px;font-size:12.5px;font-weight:700;box-shadow:0 10px 30px rgba(3,15,30,.35)}
+.pulse i{width:8px;height:8px;border-radius:50%;background:#12a15b;box-shadow:0 0 0 0 rgba(18,161,91,.6);animation:ping 1.8s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 10px rgba(18,161,91,0)}100%{box-shadow:0 0 0 0 rgba(18,161,91,0)}}
+@keyframes rise{to{transform:rotate(1deg) translateY(-8px)}}
+.band{max-width:1112px;margin:0 auto;padding:0 24px}
+.home-sec{padding:56px 0 8px}
+.home-h{margin:0 0 6px;font-size:clamp(24px,3vw,32px);font-weight:800;letter-spacing:-.025em}
+.home-sub{margin:0 0 22px;color:var(--muted);font-size:16px;max-width:640px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;font-weight:700;font-size:17px;box-shadow:var(--shadow);min-height:0}
+.tile:hover{background:var(--surface);border-color:var(--brand);box-shadow:0 8px 28px rgba(10,92,102,.14);transform:translateY(-2px)}
+.tile svg{width:44px;height:44px;padding:10px;border-radius:12px;background:var(--brand-soft);color:var(--brand);margin-bottom:10px}
+.tile span{font-weight:500;font-size:14px;color:var(--muted)}
+.tile em{margin-top:10px;font-style:normal;font-size:13.5px;color:var(--brand);font-weight:650}
+.steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;counter-reset:s}
+.steps li{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
+.steps h3{margin:12px 0 6px}
+.steps p{margin:0;color:var(--muted)}
+.steps b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font-size:15px}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.role{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+.role svg{width:28px;height:28px;color:var(--brand)}
+.role h3{margin:4px 0 0}
+.role p{margin:0 0 10px;color:var(--muted);flex:1}
+.role ul{margin:0 0 12px;padding-left:18px;color:var(--muted);font-size:14px}
+.role button{align-self:flex-start}
+.role.feature{background:linear-gradient(160deg,#0b2540,#0a5c66);border-color:transparent;color:#fff}
+.role.feature p,.role.feature ul{color:#d4e4ea}
+.role.feature svg{color:#8be3da}
+.role.feature button{background:#fff;color:#0b2540;border-color:#fff}
+.trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:0;padding:0;list-style:none}
+.trust li{display:flex;gap:12px;align-items:flex-start;padding:18px;border-radius:14px;background:var(--surface-2)}
+.trust svg{flex:none;width:22px;height:22px;color:var(--brand)}
+.trust b{display:block;margin-bottom:2px}
+.trust span{color:var(--muted);font-size:14px}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(--muted);font-size:13.5px;text-align:center}
+/* Phone app bar */
+.tabbar{display:none}
+@media(max-width:760px){
+  header .bar{padding:10px 16px}
+  header .tagline,.nav .navlink{display:none}
+  #home-open{font-size:13px;white-space:nowrap;padding:6px 8px}
+  main{padding:16px 16px 96px}
+  #home{margin:-16px -16px 0}
+  .hero{grid-template-columns:1fr;padding:36px 20px 44px;gap:32px}
+  .pv-side{margin-left:20px}
+  .band{padding:0 16px}
+  .home-sec{padding:40px 0 4px}
+  .item{flex-direction:column;align-items:stretch}
+  .ops{justify-content:flex-start}
+  .slot{grid-template-columns:70px 1fr}
+  .slot .ops{grid-column:1/-1}
+  .tabbar.on{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(13,27,42,.08)}
+  .tabbar button{display:flex;flex-direction:column;align-items:center;gap:2px;background:transparent;border:0;color:var(--muted);font-size:11.5px;font-weight:650;padding:6px 2px;min-height:52px}
+  .tabbar button svg{width:22px;height:22px}
+  .tabbar button[aria-current=page]{color:var(--brand)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<header><div class="bar">
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
+<div><h1>TrenovaHealth</h1><p class="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
+<nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find care</button><button id="nav-bookings" class="navlink" hidden>Bookings</button><button id="home-open" class="ghost" hidden>About TrenovaHealth</button>
+<button id="theme" class="icon" aria-label="Switch to dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+</div></header><main>
 <section id="home" aria-label="About TrenovaHealth">
 <div class="hero"><div class="hero-text">
 <p class="eyebrow">Hospital appointments, made simple</p>
-<h2 class="hero-h">See open times. Hold one. The hospital confirms.</h2>
+<h2 class="hero-h">See open times. Hold one. <em>The hospital confirms.</em></h2>
 <p class="hero-p">TrenovaHealth shows participating hospitals, their doctors and the times they have published. Hold a time in a few taps; the hospital's scheduling staff confirm it, and you follow every booking in one place.</p>
 <div class="hero-ops"><button id="try-patient">Book an appointment</button><button id="try-how" class="secondary">How it works</button></div>
-</div>
-<svg class="scene" viewBox="0 0 400 260" role="img" aria-labelledby="scene-t"><title id="scene-t">Illustration: a hospital, an ambulance, a doctor and a nurse</title>
-<rect x="0" y="0" width="400" height="260" rx="18" fill="#dff1f0"/>
-<circle class="sun" cx="340" cy="46" r="20" fill="#ffd36b"/>
-<g class="cloud"><ellipse cx="80" cy="44" rx="28" ry="11" fill="#fff"/><ellipse cx="98" cy="38" rx="18" ry="10" fill="#fff"/></g>
-<rect x="150" y="58" width="150" height="132" rx="6" fill="#fff" stroke="#9cc9c6" stroke-width="2"/>
-<rect x="150" y="58" width="150" height="22" rx="6" fill="#144b55"/>
-<text x="225" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">HOSPITAL</text>
-<g class="cross"><rect x="214" y="88" width="22" height="22" rx="4" fill="#e24b4b"/><rect x="222" y="91" width="6" height="16" fill="#fff"/><rect x="217" y="96" width="16" height="6" fill="#fff"/></g>
-<g fill="#bfe3e1"><rect x="162" y="96" width="22" height="16" rx="2"/><rect x="266" y="96" width="22" height="16" rx="2"/><rect x="162" y="124" width="22" height="16" rx="2"/><rect x="194" y="124" width="22" height="16" rx="2"/><rect x="234" y="124" width="22" height="16" rx="2"/><rect x="266" y="124" width="22" height="16" rx="2"/></g>
-<rect x="208" y="152" width="34" height="38" rx="3" fill="#146a64"/>
-<rect x="0" y="190" width="400" height="70" fill="#c9dfe1"/><rect x="0" y="222" width="400" height="4" fill="#fff" class="lane"/>
-<g class="person" transform="translate(84 150)"><circle cx="0" cy="0" r="9" fill="#f2c4a0"/><path d="M-9 -3 q9 -12 18 0" fill="#3b2a22"/><rect x="-11" y="11" width="22" height="30" rx="7" fill="#fff" stroke="#9cc9c6"/><path d="M-5 16 q5 10 10 0" stroke="#146a64" stroke-width="2" fill="none"/><text x="0" y="-16" text-anchor="middle" font-size="9" fill="#144b55" font-family="system-ui,sans-serif">Doctor</text></g>
-<g class="person p2" transform="translate(118 152)"><circle cx="0" cy="0" r="8" fill="#c98e65"/><path d="M-8 -2 q8 -11 16 0" fill="#1f1a17"/><rect x="-7" y="-12" width="14" height="5" rx="2" fill="#fff" stroke="#e24b4b"/><rect x="-10" y="10" width="20" height="28" rx="7" fill="#7fc8c2"/><text x="0" y="-18" text-anchor="middle" font-size="9" fill="#144b55" font-family="system-ui,sans-serif">Nurse</text></g>
-<g class="ambulance"><rect x="0" y="0" width="74" height="30" rx="5" fill="#fff" stroke="#9cb4b8" stroke-width="2"/><rect x="50" y="4" width="20" height="12" rx="2" fill="#bfe3e1"/><rect x="18" y="9" width="14" height="4" fill="#e24b4b"/><rect x="23" y="4" width="4" height="14" fill="#e24b4b"/><rect class="siren" x="10" y="-6" width="10" height="6" rx="2" fill="#e24b4b"/><circle cx="16" cy="32" r="6" fill="#33454b"/><circle cx="58" cy="32" r="6" fill="#33454b"/></g>
-<polyline class="ecg" points="20,120 60,120 70,104 80,136 90,112 98,120 140,120" fill="none" stroke="#e24b4b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<g class="slip"><rect x="292" y="150" width="96" height="44" rx="8" fill="#fff" stroke="#146a64" stroke-width="2"/><text x="302" y="168" font-size="10" fill="#526971" font-family="system-ui,sans-serif">Sat 26 Dec 09:00</text><text x="302" y="184" font-size="11" font-weight="700" fill="#146a64" font-family="system-ui,sans-serif">✓ Confirmed</text></g>
-</svg></div>
-<h2 class="home-h">Find care by specialty</h2>
+<ul class="assure">
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Times published by the hospital</li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Confirmed by hospital staff</li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No paid rankings</li>
+</ul></div>
+<figure class="preview-ui" aria-label="Preview of the patient view, with sample data" role="img">
+<div class="pulse" aria-hidden="true"><i></i>Hospital confirmed</div>
+<div class="pv pv-main" aria-hidden="true"><div class="row"><div class="av">DA</div><div class="who"><b>Dr. Demo A</b><span>Cardiology · Demo North Medical Center</span></div><span class="pill">Confirmed</span></div>
+<div class="when"><span>Date <b>Tomorrow</b></span><span>Time <b>09:00</b></span><span>Fee <b>₱950</b></span></div></div>
+<div class="pv pv-side" aria-hidden="true"><h5>Open times · Pediatrics</h5><div class="times"><span>09:00</span><span class="on">10:30</span><span>14:00</span><span>15:30</span></div></div>
+</figure></div>
+<div class="band">
+<div class="home-sec"><h2 class="home-h">Find care by specialty</h2><p class="home-sub">Choose a specialty to see the hospitals and doctors that list it, with their open times and fees.</p>
 <div class="tiles">
-<button class="tile t1" id="spec-cardiology"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40 C6 28 6 12 16 10 c4 -1 7 1 8 5 c1 -4 4 -6 8 -5 c10 2 10 18 -8 30z" fill="#e24b4b"/><polyline points="12,24 19,24 22,18 26,30 29,24 36,24" fill="none" stroke="#fff" stroke-width="2.5"/></svg>Cardiology<span>Heart and blood vessels</span></button>
-<button class="tile t2" id="spec-pediatrics"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="18" r="9" fill="#f2c4a0"/><circle cx="16" cy="10" r="4" fill="#f2c4a0"/><circle cx="32" cy="10" r="4" fill="#f2c4a0"/><rect x="14" y="28" width="20" height="14" rx="7" fill="#5aa9e6"/><circle cx="21" cy="17" r="1.5" fill="#333"/><circle cx="27" cy="17" r="1.5" fill="#333"/></svg>Pediatrics<span>Babies, children and teens</span></button>
-<button class="tile t3" id="spec-internal-medicine"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 8 v12 a10 10 0 0 0 20 0 v-12" fill="none" stroke="#146a64" stroke-width="3"/><path d="M24 30 v4 a7 7 0 0 0 14 0 v-4" fill="none" stroke="#146a64" stroke-width="3"/><circle cx="38" cy="27" r="4" fill="#7fc8c2" stroke="#146a64" stroke-width="2"/></svg>Internal Medicine<span>Adult check-ups and illness</span></button>
-<button class="tile t4" id="spec-all"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="14" width="32" height="26" rx="4" fill="#fff" stroke="#144b55" stroke-width="2.5"/><rect x="20" y="20" width="8" height="14" fill="#e24b4b"/><rect x="17" y="23" width="14" height="8" fill="#e24b4b"/><path d="M16 14 v-5 h16 v5" fill="none" stroke="#144b55" stroke-width="2.5"/></svg>All hospitals<span>Browse every listing</span></button>
-</div>
-<h2 class="home-h" id="how-h">How it works</h2>
+<button class="tile" id="spec-cardiology"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/><path d="M3.5 12h4l2-3 3 6 2-3h6"/></svg>Cardiology<span>Heart and blood vessels</span><em>View doctors →</em></button>
+<button class="tile" id="spec-pediatrics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/><path d="M10.5 8h.01M13.5 8h.01"/></svg>Pediatrics<span>Babies, children and teens</span><em>View doctors →</em></button>
+<button class="tile" id="spec-internal-medicine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v6a5 5 0 0 0 10 0V3"/><path d="M11 14v2a5 5 0 0 0 10 0v-2"/><circle cx="21" cy="12" r="1.5"/></svg>Internal Medicine<span>Adult check-ups and illness</span><em>View doctors →</em></button>
+<button class="tile" id="spec-all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M10 10h4M12 8v4M9 21v-4h6v4"/></svg>All hospitals<span>Browse every listing</span><em>Browse →</em></button>
+</div></div>
+<div class="home-sec"><h2 class="home-h" id="how-h">How it works</h2><p class="home-sub">Three steps, with the hospital in control of its own schedule.</p>
 <ol class="steps">
 <li><b>1</b><h3>Find a doctor</h3><p>Search by specialty or city. Hospitals list their own doctors, fees and times; TrenovaHealth does not rate or rank them.</p></li>
 <li><b>2</b><h3>Hold a time</h3><p>Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.</p></li>
 <li><b>3</b><h3>The hospital confirms</h3><p>The hospital's scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.</p></li>
-</ol>
-<h2 class="home-h">Built for patients and hospitals</h2>
+</ol></div>
+<div class="home-sec"><h2 class="home-h">Built for patients and hospitals</h2><p class="home-sub">One platform for many hospitals. Each hospital runs its own schedule and roster, and sees only its own data.</p>
 <div class="roles">
-<div class="role"><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Open the patient view</button></div>
-<div class="role"><h3>Hospital scheduling staff</h3><p>Confirm holds, publish times and run reminders. Staff never see what a patient is being seen for.</p><button id="try-staff">Open the staff view</button></div>
-<div class="role"><h3>Hospital admins</h3><p>Keep the hospital's doctor roster. Admins have no access to bookings.</p><button id="try-admin">Open the admin view</button></div>
+<div class="role feature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Open the patient view</button></div>
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Hospital scheduling staff</h3><p>Confirm holds, publish times and run reminders. Staff never see what a patient is being seen for.</p><button id="try-staff" class="secondary">Open the staff view</button></div>
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2"/><circle cx="12" cy="9" r="3"/><path d="M20 21v-1.5a3 3 0 0 0-2.5-3M4 21v-1.5a3 3 0 0 1 2.5-3M17 5.5a3 3 0 0 1 0 5.8M7 5.5a3 3 0 0 0 0 5.8"/></svg><h3>Hospital admins</h3><p>Keep the hospital's doctor roster. Admins have no access to bookings.</p><button id="try-admin" class="secondary">Open the admin view</button></div>
+</div></div>
+<div class="home-sec"><ul class="trust" aria-label="Our commitments">
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Private by design</b><span>Staff confirm bookings without seeing who the patient is; admins see no bookings.</span></div></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg><div><b>No paid rankings, ratings or reviews</b><span>Hospitals and doctors are listed alphabetically.</span></div></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18v10H3z"/><circle cx="12" cy="12" r="2.5"/></svg><div><b>Fees as each hospital lists them</b><span>HMO coverage is shown only when the hospital lists it.</span></div></li>
+</ul></div>
 </div>
-<p class="trust">No paid rankings, ratings or reviews · Fees and HMO coverage are shown exactly as each hospital lists them · Private: staff confirm bookings without seeing who the patient is, and admins see no bookings</p>
 </section>
 
 <p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
-<div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout">Sign out</button></div>
-<p id="who" role="status" aria-live="polite">Not signed in.</p>
+<div class="account"><div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<p id="who" role="status" aria-live="polite">Not signed in.</p></div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
-<section id="bookings-section" aria-labelledby="book-h"><h2 id="book-h">Booking workspace</h2><div id="bookings"></div></section>
-<section id="waitlist-section" aria-labelledby="wait-h" hidden><h2 id="wait-h">Waitlist and messages</h2><p class="notice">Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
-<section id="roster-section" aria-labelledby="roster-h" hidden><h2 id="roster-h">Doctor roster</h2><p class="notice">Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</p><div id="roster-add" class="form"></div><div id="roster"></div></section>
-<section id="schedule-section" aria-labelledby="schedule-h" hidden><h2 id="schedule-h">Schedule</h2><p class="notice">Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
-<section id="directory-section" aria-labelledby="dir-h"><h2 id="dir-h">Hospitals and doctors</h2><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div><p class="notice">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p>
+<section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
+<section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
+<section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="roster-add" class="form"></div><div id="roster"></div></section>
+<section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
+<section id="directory-section" aria-labelledby="dir-h"><div class="sec-h"><div><h2 id="dir-h">Hospitals and doctors</h2><p class="sub">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p></div></div><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
 <h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
-<section id="appointments-section" aria-labelledby="appt-h"><h2 id="appt-h">Available appointments</h2><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear">Show all appointments</button></p><div id="slots"></div></section>
+<section id="appointments-section" aria-labelledby="appt-h"><div class="sec-h"><div><h2 id="appt-h">Available appointments</h2><p class="sub">Choose a day, then a time. Times are Manila time.</p></div></div><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear" class="secondary">Show all appointments</button></p><div id="days" class="days" role="group" aria-label="Choose a day"></div><div id="slots"></div></section>
 </div>
 <footer>TrenovaHealth MVP · HMO coverage is shown only as each hospital lists it.</footer></main>
+<nav id="tabbar" class="tabbar" aria-label="App">
+<button id="tab-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+<button id="tab-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find care</button>
+<button id="tab-bookings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span id="tab-bookings-t">Bookings</span></button>
+<button id="tab-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</button>
+</nav>
 <script>
 const $=id=>document.getElementById(id);
 const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
@@ -106,6 +333,11 @@ function clearWorkspace(text){
 }
 function showWho(){
   $('home').hidden=!!session&&!homeOpen;$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
+  $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
+  const r=session?session.role:null;
+  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':'My bookings';
+  $('book-h').textContent=r==='staff'?'Bookings to confirm':'Bookings';
+  $('book-sub').textContent=r==='staff'?'Holds and appointments at your hospital. You see the time, never who the patient is.':'Your holds and appointments, soonest first.';
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
   $('who').textContent='Signed in as '+(PERSONA_NAMES[session.persona]||session.persona)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
@@ -178,15 +410,21 @@ const day=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+m.y};
 function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
 function show(f){focus=f;refresh()}
 const initials=name=>name.replace(/^Dr\.\s*/,'').split(/\s+/).filter(Boolean).slice(-2).map(w=>w[0]).join('').toUpperCase();
-function card(title,lines,button,label,kind){
+const HOSP_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M10 10h4M12 8v4M9 21v-4h6v4"/></svg>';
+const chip=(t,cls)=>{let x=el('span',t);x.className='chip'+(cls?' '+cls:'');return x};
+const wrap=(cls,...xs)=>{let d=el('div','');d.className=cls;d.append(...xs.filter(Boolean));return d};
+// One card style for hospitals and doctors: who, where, the facts that matter, then actions (DA-81).
+function card(title,subtitle,lines,button,label,kind){
   let c=el('article','');c.className='card';
-  if(kind){let a=el('span','');a.className='avatar'+(kind==='hospital'?' hosp':'');a.setAttribute('aria-hidden','true');
-    a.setAttribute('data-i',kind==='hospital'?'H':initials(title));let h=el('div','');h.className='head';h.append(a,el('h4',title));c.append(h)}
-  else c.append(el('h4',title));
+  let a=el('span','');a.className='avatar'+(kind==='hospital'?' hosp':'');a.setAttribute('aria-hidden','true');
+  if(kind==='hospital')a.innerHTML=HOSP_ICON;else a.setAttribute('data-i',initials(title));
+  let who=el('div','');who.append(el('h4',title),el('p',subtitle));
+  c.append(wrap('head',a,who));
   for(let l of lines)if(l)c.append(typeof l==='string'?el('p',l):l);
-  let b=el('button',button);b.setAttribute('aria-label',label);c.append(b);return [c,b];
+  let b=el('button',button);b.setAttribute('aria-label',label);c.append(wrap('acts',b));return [c,b];
 }
 function verified(text){let p=el('p',text);p.className='unverified';return p}
+function meta(...xs){let p=el('p',xs.filter(Boolean).join(' · '));p.className='meta';return p}
 
 /* ---- Directory (contract §7.5, §10.8, §10.9) ---- */
 function renderDirectory(ctx,hospitals,physicians){
@@ -194,9 +432,10 @@ function renderDirectory(ctx,hospitals,physicians){
   if(focus&&!focus.physician)physicians=physicians.filter(p=>p.hospital_id===focus.hospital_id);
   if(!hospitals.length)$('hospitals').append(el('p','No hospitals match this specialty or city.'));
   for(let h of hospitals){
-    let [c,b]=card(h.name,[h.city,h.specialties.length?h.specialties.join(', '):'No listed specialties',
-      plural(h.physician_count,'doctor','doctors')+' · '+plural(h.slots_available,'open appointment','open appointments'),
-      unconfirmed(h.slots_unconfirmed),verified('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
+    const st=el('div','');st.className='stats';
+    for(const [n,t] of [[h.physician_count,h.physician_count===1?'doctor':'doctors'],[h.slots_available,h.slots_available===1?'open appointment':'open appointments']]){let d=el('div','');d.append(el('b',String(n)),el('span',t));st.append(d)}
+    let [c,b]=card(h.name,h.city,[h.specialties.length?wrap('chips',...h.specialties.map(x=>chip(x,'brand'))):el('p','No listed specialties'),
+      st,unconfirmed(h.slots_unconfirmed),meta('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
     b.onclick=()=>{if(current(ctx))show({hospital_id:h.id,label:h.name})};
     $('hospitals').append(c);
   }
@@ -204,9 +443,9 @@ function renderDirectory(ctx,hospitals,physicians){
   for(let p of physicians){
     const open=p.slots_available?plural(p.slots_available,'open appointment','open appointments'):'No open appointments listed';
     const listed=p.listed_by?'Listed by '+p.listed_by+(p.listing_updated_epoch?', updated '+day(p.listing_updated_epoch):''):null;
-    let [c,b]=card(p.name,[p.specialty,p.hospital+' · '+p.city,
-      p.fee_php_min==null?verified(fee(null)):fee(p.fee_php_min,p.fee_php_max),
-      open,unconfirmed(p.slots_unconfirmed),listed,verified('HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital,'doctor');
+    let [c,b]=card(p.name,p.specialty,[el('p',p.hospital+' · '+p.city),
+      wrap('chips',chip(p.fee_php_min==null?fee(null):fee(p.fee_php_min,p.fee_php_max),p.fee_php_min==null?'':'brand'),chip(open)),
+      unconfirmed(p.slots_unconfirmed),meta(listed,'HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital,'doctor');
     b.onclick=()=>{if(current(ctx))show({hospital_id:p.hospital_id,physician:p.name,specialty:p.specialty,label:p.name+' at '+p.hospital})};
     if(role(ctx.persona)==='patient'){   // §12.3: a waitlist is per doctor at a hospital, never a reservation
       let w=action(ctx,'Notify me when a time opens',async()=>{
@@ -214,7 +453,7 @@ function renderDirectory(ctx,hospitals,physicians){
         return 'You are on the waitlist for '+p.name+' at '+p.hospital+'. When a time opens you get a message in this app. It is not a booking.'+
           (e.open_slots?' '+plural(e.open_slots,'time is','times are')+' open now.':'');
       },false,'Notify me when a time opens with '+p.name+' at '+p.hospital);
-      w.className='secondary';c.append(w);
+      w.className='secondary';b.parentNode?b.parentNode.append(w):c.append(w);
     }
     $('physicians').append(c);
   }
@@ -240,17 +479,49 @@ function focused(slots){
   // Name + specialty identify one active listing at a hospital (§10.4 forbids active duplicates).
   return slots.filter(s=>s.hospital_id===focus.hospital_id&&(!focus.physician||(s.physician===focus.physician&&(!focus.specialty||s.specialty===focus.specialty))));
 }
-const AVAIL={available:'Open',unavailable:'Not available',unconfirmed:'Needs provider confirmation — cannot be held yet'};
+const AVAIL={available:'Open for booking',unavailable:'Unavailable — already held or booked',unconfirmed:'Schedule unconfirmed — needs provider confirmation, cannot be held yet'};
+let dayPick=null;   // N14: the day chosen in the date strip; null shows every day
+const epochOf=iso=>iso?Date.parse(iso)/1000:null;
+const dayKey=s=>{const e=epochOf(s.starts_at);if(e==null)return 'tbc';const m=manila(e);return m.y+'-'+m.mo+'-'+m.d};
+const partOf=s=>{const e=epochOf(s.starts_at);if(e==null)return 'Time to be confirmed';const h=Number(manila(e).hm.slice(0,2));return h<12?'Morning':h<17?'Afternoon':'Evening'};
+function renderDays(slots){
+  const days=[];for(const s of slots){const k=dayKey(s);let d=days.find(x=>x.k===k);if(!d){d={k,first:s,n:0};days.push(d)}if(s.availability==='available')d.n++}
+  if(dayPick&&!days.some(d=>d.k===dayPick))dayPick=null;
+  $('days').replaceChildren();$('days').hidden=days.length<2;
+  const pick=(k)=>()=>{dayPick=k;renderSlotList(lastSlots.ctx,lastSlots.slots)};
+  const all=el('button','');all.className='day';all.k='all';if(all.dataset)all.dataset.k='all';all.setAttribute('aria-pressed',String(dayPick===null));
+  all.append(el('small','All days '),el('b','· '),el('span',plural(slots.filter(s=>s.availability==='available').length,'open','open')));all.onclick=pick(null);$('days').append(all);
+  for(const d of days){
+    const b=el('button','');b.className='day';b.k=d.k;if(b.dataset)b.dataset.k=d.k;b.setAttribute('aria-pressed',String(dayPick===d.k));
+    const e=epochOf(d.first.starts_at);
+    if(e==null)b.append(el('small','Date '),el('b','TBC '),el('span',d.n+' open'));
+    else{const m=manila(e);b.append(el('small',m.wd+' '),el('b',m.d+' '),el('span',m.mo+' · '+d.n+' open'))}
+    b.onclick=pick(d.k);$('days').append(b);
+  }
+}
+let lastSlots={ctx:null,slots:[]};
 function renderSlots(ctx,slots){
-  slots=focused(slots);
+  // Chronological, so each day and part of the day is one group; a time not yet published goes last.
+  slots=focused(slots).slice().sort((a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at)));lastSlots={ctx,slots};
+  renderDays(slots);renderSlotList(ctx,slots);
+}
+function renderSlotList(ctx,slots){
+  if(!ctx||!current(ctx))return;
+  for(const b of $('days').children)if(b.setAttribute)b.setAttribute('aria-pressed',String((b.dataset?b.dataset.k:b.k)===(dayPick===null?'all':dayPick)));
   $('slots').replaceChildren();
   if(!slots.length)$('slots').append(el('p',focus?'No open appointments for '+focus.label+'. Show all appointments or try another search.':'No matching appointments. Try another specialty or city.'));
-  for(let s of slots){
-    let row=el('article','');row.className='item';
+  let lastDay=null,lastPart=null;
+  for(let s of slots.filter(x=>dayPick===null||dayKey(x)===dayPick)){
+    const k=dayKey(s),e=epochOf(s.starts_at);
+    if(k!==lastDay){let h=el('h3',e==null?'Date to be confirmed':when(e).slice(0,-6));h.className='dayhead';$('slots').append(h);lastDay=k;lastPart=null}
+    const part=partOf(s);if(part!==lastPart&&e!=null){let h=el('p',part);h.className='part';$('slots').append(h);lastPart=part}
+    let row=el('article','');row.className='item slot';row.setAttribute('data-availability',s.availability);
+    let t=el('div','');t.className='t';t.append(el('span',e==null?'—':manila(e).hm));
     let left=el('div','');
-    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),el('p','Status: '+s.availability+(AVAIL[s.availability]&&s.availability!=='available'?' · '+AVAIL[s.availability]:'')));
-    row.append(left);
-    if(role(ctx.persona)==='patient')row.append(action(ctx,'Request hold',async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:s.id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},s.availability!=='available','Request hold with '+s.physician+', '+s.time_label));
+    let st=el('span',AVAIL[s.availability]||s.availability);st.className='avail '+s.availability;
+    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
+    row.append(t,left);
+    if(role(ctx.persona)==='patient')row.append(wrap('ops',action(ctx,'Hold this time',async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:s.id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},s.availability!=='available','Hold this time with '+s.physician+', '+s.time_label)));
     $('slots').append(row);
   }
 }
@@ -276,18 +547,20 @@ if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(cur
 const LIVE=['held','confirmed'];
 function bookingRow(ctx,item,slots){
   const patient=role(ctx.persona)==='patient', staff=role(ctx.persona)==='staff';
-  let row=el('article','');row.className='item';
+  let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
   let st=el('p',STATE[item.state]||item.state);st.className=item.state==='held'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
   const cd=countdown(ctx,item);if(cd)left.append(cd);
-  left.append(el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id));   // slot id matches the staff schedule
+  let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
   row.append(left);
   let ops=el('div','');ops.className='ops';
   if(staff&&item.state==='held')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)));
   if(LIVE.includes(item.state))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
-  if(patient&&LIVE.includes(item.state)){
+  const past=item.starts_at!=null&&Date.parse(item.starts_at)<=Date.now();   // a visit that has happened cannot be moved (#84)
+  if(patient&&LIVE.includes(item.state)&&past)ops.append(el('p','This appointment time has passed.'));
+  if(patient&&LIVE.includes(item.state)&&!past){
     const targets=slots.filter(x=>x.availability==='available'&&x.id!==item.slot_id);
     if(targets.length){
       const pick=select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital]));
@@ -457,6 +730,7 @@ async function loadRoster(ctx){
 }
 
 /* ---- Page ---- */
+let sideLoads=[];
 async function refresh(successMessage=''){
   if(!session){clearWorkspace('Sign in to see this.');return}
   const ctx={generation:++generation,persona:session.persona,specialty:$('specialty').value,city:$('city').value};
@@ -470,9 +744,10 @@ async function refresh(successMessage=''){
   $('roster-section').hidden=r!=='admin';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
   $('appointments-section').hidden=r==='admin';$('bookings-section').hidden=r==='admin';
   message(successMessage||'Loading…');
-  loadDirectory(ctx);
-  if(r==='staff'){loadSchedule(ctx);renderReminders(ctx)}
-  if(r==='patient')loadWaitlist(ctx);
+  // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
+  sideLoads=[loadDirectory(ctx)];
+  if(r==='staff'){sideLoads.push(loadSchedule(ctx));renderReminders(ctx)}
+  if(r==='patient')sideLoads.push(loadWaitlist(ctx));
   if(r==='admin'){loadRoster(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
@@ -495,7 +770,8 @@ async function refresh(successMessage=''){
   }
 }
 // The results sit below a person's own bookings (DA-54), so a search brings them into view.
-$('search').onclick=()=>{focus=null;refresh().then(()=>{const d=$('directory-section');if(d&&d.scrollIntoView&&!d.hidden)d.scrollIntoView({block:'start'})})};
+// Scroll once the sections above have loaded too, so the results do not jump down after the scroll.
+$('search').onclick=()=>{focus=null;refresh().then(()=>Promise.all(sideLoads)).then(()=>{const d=$('directory-section');if(d&&d.scrollIntoView&&!d.hidden)d.scrollIntoView({block:'start'})})};
 $('focus-clear').onclick=()=>{focus=null;refresh()};
 // Choosing a persona signs in as that persona. Locally that happens at once; hosted mode waits for
 // the passcode and the Sign in button.
@@ -520,7 +796,22 @@ $('spec-cardiology').onclick=()=>tryAs('patient-a','Cardiology','directory-secti
 $('spec-pediatrics').onclick=()=>tryAs('patient-a','Pediatrics','directory-section');
 $('spec-internal-medicine').onclick=()=>tryAs('patient-a','Internal Medicine','directory-section');
 $('spec-all').onclick=()=>tryAs('patient-a','','directory-section');
-$('home-open').onclick=()=>{homeOpen=true;showWho();toApp('home')};
+$('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp('home')};
+const leaveHome=()=>{if(homeOpen){homeOpen=false;showWho()}};
+$('nav-find').onclick=$('tab-find').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'directory-section':'directory-section')};
+$('nav-bookings').onclick=$('tab-bookings').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'roster-section':'bookings-section')};
+$('tab-account').onclick=()=>{leaveHome();toApp('persona');if($('persona').focus)$('persona').focus()};
+// N16 dark mode: follows the device until the person chooses; the choice is kept on this device only.
+const root=typeof document!=='undefined'&&document.documentElement;
+const store=(()=>{try{return typeof localStorage!=='undefined'?localStorage:null}catch(e){return null}})();
+function setTheme(t){
+  if(!root||!root.setAttribute)return;
+  root.setAttribute('data-theme',t);
+  $('theme').setAttribute('aria-pressed',String(t==='dark'));$('theme').setAttribute('aria-label',t==='dark'?'Switch to light mode':'Switch to dark mode');
+}
+(()=>{let t=null;try{t=store&&store.getItem('th-theme')}catch(e){}
+  if(!t)t=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';setTheme(t)})();
+$('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data-theme')==='dark'?'light':'dark';setTheme(t);try{store&&store.setItem('th-theme',t)}catch(e){}};
 
 async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
