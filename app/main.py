@@ -1,5 +1,5 @@
 """Local-only synthetic-data booking starter. Never expose this demo to the internet."""
-import hashlib, hmac, os, re, secrets, sqlite3, time, uuid
+import hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -90,6 +90,9 @@ def init():
           booking_id TEXT, waitlist_id TEXT, slot_id TEXT, body TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
           channel TEXT NOT NULL DEFAULT 'simulated' CHECK(channel='simulated'), created REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS outbox_recipient ON outbox(recipient, created);
+        -- N15: a patient's saved doctors. Private to that patient (directive #11): a saved oncologist reveals a condition.
+        CREATE TABLE IF NOT EXISTS favourites(id TEXT PRIMARY KEY, patient_id TEXT NOT NULL, hospital_id TEXT NOT NULL REFERENCES hospitals(id),
+          physician_id TEXT NOT NULL REFERENCES physicians(id), created REAL NOT NULL, UNIQUE(patient_id,hospital_id,physician_id));
         CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, persona TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'local');
         """)
         with tx() as s:
@@ -107,6 +110,7 @@ def init():
             migrate_physicians(s)
             migrate_affiliations(s)
             migrate_booking_appointments(s)
+            migrate_profiles(s)
     finally: c.close()
 def physician_id(name):
     """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
@@ -123,6 +127,29 @@ def migrate_physicians(c):
         pid=physician_id(r["physician"])
         c.execute("INSERT OR IGNORE INTO physicians(id,name,specialty) VALUES(?,?,?)",(pid,r["physician"],r["specialty"]))
         c.execute("UPDATE slots SET physician_id=? WHERE id=?",(pid,r["id"]))
+PROFILE_COLS=("bio","languages","clinic_hours")
+# N13: sample profile text for the seed doctors only, written once. Plainly sample text: no credentials, no claims.
+SEED_PROFILES={
+  "phy-dr-demo-a":("Sample profile entered by the hospital for this demo. Sees adults for heart and blood-vessel concerns in the clinic.",["English","Filipino"],"Mon, Wed, Fri 09:00–12:00"),
+  "phy-dr-demo-b":("Sample profile entered by the hospital for this demo. Cardiology consultations and follow-ups.",["English","Filipino"],"Tue and Thu 10:00–15:00"),
+  "phy-dr-demo-c":("Sample profile entered by the hospital for this demo. Adult check-ups and common illnesses.",["English","Filipino","Cebuano"],"Mon–Fri 08:00–12:00"),
+  "phy-dr-demo-d":("Sample profile entered by the hospital for this demo. Consultations for babies, children and teens.",["English","Filipino"],"Sat 13:00–17:00"),
+}
+def migrate_profiles(c):
+    """N13, idempotent: profile columns on the hospital's own listing (affiliations), and sample text for seed doctors, once."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(affiliations)")}
+    for col in PROFILE_COLS:
+        if col not in cols: c.execute(f"ALTER TABLE affiliations ADD COLUMN {col} TEXT")
+    if c.execute("SELECT 1 FROM app_meta WHERE key='profiles_seeded'").fetchone(): return
+    for pid,(bio,langs,hours) in SEED_PROFILES.items():
+        c.execute("UPDATE affiliations SET bio=?,languages=?,clinic_hours=? WHERE physician_id=? AND bio IS NULL AND languages IS NULL AND clinic_hours IS NULL",
+                  (bio,json.dumps(langs),hours,pid))
+    c.execute("INSERT INTO app_meta VALUES('profiles_seeded','1')")
+def profile_of(r):
+    """The hospital-entered profile, as listed (never verified). Missing fields are empty, not invented."""
+    try: langs=json.loads(r["languages"]) if r["languages"] else []
+    except ValueError: langs=[]
+    return {"bio":r["bio"] or "","languages":langs,"clinic_hours":r["clinic_hours"] or ""}
 def seed_start(c,slot_id,label):
     """#44: a seed slot's "Tomorrow HH:MM" becomes a real time, tomorrow (Asia/Manila) from when it was seeded.
 
@@ -339,7 +366,11 @@ async def local_only(request: Request, call_next):
     if request.url.path in API_DOCS and auth_mode()!="local":
         # §2.6: the generated API map is a local developer aid; hosted mode does not publish it.
         return JSONResponse(status_code=404,content={"detail":"Not Found"})
-    return await call_next(request)
+    response=await call_next(request)
+    # Directive #11: responses can carry who booked, saved or waits for which doctor. A shared phone or kiosk browser,
+    # or a proxy, must never keep a copy, so nothing this server sends may be stored (contract §2.7).
+    response.headers["Cache-Control"]="no-store"
+    return response
 @app.get("/",response_class=HTMLResponse)
 def home(): return Path(__file__).with_name("index.html").read_text()
 @app.get("/health")
@@ -402,7 +433,7 @@ def hospitals(city:str=Filter(),specialty:str=Filter(),id=Depends(identity)):
 def roster_entries(c,hospital_id=""):
     """§7.3 + §10.7: every ACTIVE roster entry (including doctors with no slots), from verified records."""
     slots_all=directory_slots(c)
-    q="""SELECT a.hospital_id,a.physician_id,a.specialty,a.updated,p.name,h.name hospital_name,h.city
+    q="""SELECT a.hospital_id,a.physician_id,a.specialty,a.updated,a.bio,a.languages,a.clinic_hours,p.name,h.name hospital_name,h.city
          FROM affiliations a JOIN physicians p ON p.id=a.physician_id JOIN hospitals h ON h.id=a.hospital_id WHERE a.active=1"""
     rows=c.execute(q+(" AND a.hospital_id=?" if hospital_id else ""),((hospital_id,) if hospital_id else ())).fetchall()
     out=[]
@@ -419,7 +450,7 @@ def roster_entries(c,hospital_id=""):
             "slots_available":len(avail),
             "slots_unconfirmed":sum(1 for s in mine if not s["fresh"]),
             "coverage":"unknown",
-            "listed_by":r["hospital_name"],"listing_updated_epoch":r["updated"]})
+            "listed_by":r["hospital_name"],"listing_updated_epoch":r["updated"],**profile_of(r)})
     out.sort(key=lambda p:(p["name"],p["hospital_id"],p["id"]))
     return out
 @app.get("/physicians")
@@ -436,6 +467,19 @@ def hospital_physicians(hospital_id:str=PathParam(max_length=80),id=Depends(iden
         expire(c)
         if not c.execute("SELECT 1 FROM hospitals WHERE id=?",(hospital_id,)).fetchone(): fail(404,"Hospital not found")
         return roster_entries(c,hospital_id)
+@app.get("/hospitals/{hospital_id}/physicians/{pid}")
+def physician_profile(hospital_id:str=PathParam(max_length=80),pid:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    """N13: one doctor as listed by one hospital, with their open times. Public directory data; no patient data."""
+    init()
+    with tx() as c:
+        expire(c)
+        entry=next((p for p in roster_entries(c,hospital_id) if p["id"]==pid),None)
+        if entry is None: fail(404,"Doctor not found")   # unknown, not listed here, or inactive
+        times=sorted((s for s in directory_slots(c) if s["physician_id"]==pid and s["hospital_id"]==hospital_id and s["available"]),
+                     key=lambda s:(s["starts_at"] is None,s["starts_at"] or 0,s["id"]))
+        entry["open_times"]=[{"slot_id":s["id"],"starts_at":iso_utc(s["starts_at"]) if s["starts_at"] is not None else None,
+                              "time_label":time_label(s),"fee_php":s["fee"]} for s in times]
+        return entry
 @app.get("/specialties")
 def specialties(id=Depends(identity)): return list(SPECIALTIES)
 class Hold(BaseModel):
@@ -670,12 +714,12 @@ def check_specialty(spec):
     if spec not in SPECIALTIES: fail(422,"Specialty must be one of GET /specialties")
     return spec
 def roster_row(c,tenant,pid):
-    r=c.execute("""SELECT a.physician_id id,p.name,a.specialty,a.active,a.updated FROM affiliations a
+    r=c.execute("""SELECT a.physician_id id,p.name,a.specialty,a.active,a.updated,a.bio,a.languages,a.clinic_hours FROM affiliations a
                    JOIN physicians p ON p.id=a.physician_id WHERE a.hospital_id=? AND a.physician_id=?""",(tenant,pid)).fetchone()
     if not r: return None
     slots_total=c.execute("SELECT count(*) FROM slots WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()[0]
     return {"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),"updated_epoch":r["updated"],
-            "slots_total":slots_total,"upcoming_bookings":active_bookings(c,tenant,pid)}
+            "slots_total":slots_total,"upcoming_bookings":active_bookings(c,tenant,pid),**profile_of(r)}
 def active_bookings(c,tenant,pid):
     return c.execute("""SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id
                         WHERE s.hospital_id=? AND s.physician_id=? AND b.state IN ('held','confirmed')""",(tenant,pid)).fetchone()[0]
@@ -696,6 +740,27 @@ class DoctorPatch(BaseModel):
     model_config=ConfigDict(extra="forbid")
     name:str|None=Field(None,min_length=1,max_length=80)
     specialty:str|None=Field(None,min_length=1,max_length=80)
+    # N13: the hospital's own profile text for this listing. Shown as "listed by the hospital", never "verified".
+    bio:str|None=Field(None,max_length=600)
+    languages:list[str]|None=Field(None,max_length=6)
+    clinic_hours:str|None=Field(None,max_length=120)
+# Claims, not ordinary words: "Top floor" and "Certified diabetes educator on site" are honest directions and services.
+CLAIM_WORDS=re.compile(r"\b(verified|licen[cs]ed|board[- ]certified|certified (?:doctor|physician|specialist|surgeon)|best|top[- ](?:rated|doctor|physician|specialist)|no\.? ?1|number one|guaranteed|cure[sd]?)\b|#1\b",re.I)
+def clean_profile(body):
+    """Collapse spaces; refuse words that claim what TrenovaHealth cannot check (§10.8)."""
+    out={}
+    if body.bio is not None: out["bio"]=" ".join(body.bio.split())
+    if body.clinic_hours is not None: out["clinic_hours"]=" ".join(body.clinic_hours.split())
+    if body.languages is not None:
+        langs=[]
+        for l in body.languages:
+            l=" ".join(l.split())
+            if not l or len(l)>30: fail(422,"Each language is 1 to 30 characters")
+            if l.lower() not in {x.lower() for x in langs}: langs.append(l)
+        out["languages"]=json.dumps(langs)
+    for k in ("bio","clinic_hours"):
+        if k in out and CLAIM_WORDS.search(out[k]): fail(422,"Profile text cannot claim verification, credentials or rankings")
+    return out
 DoctorId=PathParam(min_length=1,max_length=80)
 @app.get("/admin/physicians")
 def admin_roster(id=Depends(identity)):
@@ -719,9 +784,19 @@ def admin_add(body:DoctorIn,id=Depends(identity)):
 @app.patch("/admin/physicians/{pid}")
 def admin_update(body:DoctorPatch,pid:str=DoctorId,id=Depends(identity)):
     actor,tenant=admin_only(id); init()
-    if body.name is None and body.specialty is None: fail(422,"Nothing to change")
+    profile=clean_profile(body)
+    if body.name is None and body.specialty is None and not profile: fail(422,"Nothing to change")
     with booking_operation() as c:
         row=own_entry(c,tenant,pid)
+        if profile:
+            # The hospital's own listing text: no booking changes what the patient booked, so no active-booking check.
+            old={k:row[k] if k!="languages" else json.dumps(row[k]) for k in profile}
+            if old!=profile:
+                c.execute("UPDATE affiliations SET "+",".join(f"{k}=?" for k in profile)+",updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",
+                          (*profile.values(),time.time(),actor,tenant,pid))
+                audit(c,actor,"physician_profile_update",f"{tenant}:{pid}")
+            row=roster_row(c,tenant,pid)
+            if body.name is None and body.specialty is None: return row
         name=norm_name(body.name) if body.name is not None else row["name"]
         spec=check_specialty(body.specialty) if body.specialty is not None else row["specialty"]
         if (name,spec)==(row["name"],row["specialty"]): return row
@@ -816,6 +891,46 @@ def leave_waitlist(wid:str=PathParam(min_length=1,max_length=80),id=Depends(iden
         if w["state"]=="waiting":
             c.execute("UPDATE waitlist SET state='left',updated=? WHERE id=?",(time.time(),wid)); audit(c,actor,"waitlist_leave",wid)
         return waitlist_view(c,wid)
+# ---- Favourite doctors (N15). Patient-only and private (directive #11): never counted, listed or audited by doctor.
+FAVOURITES_MAX=20
+FavHospital=PathParam(min_length=1,max_length=80)
+def favourite_view(c,f):
+    r=c.execute("""SELECT p.name,h.name hospital,h.city,a.specialty,a.active FROM affiliations a JOIN physicians p ON p.id=a.physician_id
+                   JOIN hospitals h ON h.id=a.hospital_id WHERE a.hospital_id=? AND a.physician_id=?""",(f["hospital_id"],f["physician_id"])).fetchone()
+    return {"hospital_id":f["hospital_id"],"physician_id":f["physician_id"],"physician":r["name"],"specialty":r["specialty"],
+            "hospital":r["hospital"],"city":r["city"],"taking_bookings":bool(r["active"]),
+            "open_slots":open_slots(c,f["hospital_id"],f["physician_id"]) if r["active"] else 0,"saved":f["created"]}
+@app.get("/favourites")
+def list_favourites(id=Depends(identity)):
+    actor=patient_only(id); init()
+    with tx() as c:
+        expire(c)
+        rows=c.execute("SELECT * FROM favourites WHERE patient_id=? ORDER BY created DESC,id",(actor,)).fetchall()
+        return [favourite_view(c,f) for f in rows]
+@app.put("/favourites/{hospital_id}/{pid}",status_code=201)
+def save_favourite(response:Response,hospital_id:str=FavHospital,pid:str=DoctorId,id=Depends(identity)):
+    actor=patient_only(id); init()
+    with booking_operation() as c:
+        f=c.execute("SELECT * FROM favourites WHERE patient_id=? AND hospital_id=? AND physician_id=?",(actor,hospital_id,pid)).fetchone()
+        if f:
+            response.status_code=200
+            return favourite_view(c,f)
+        a=c.execute("SELECT active FROM affiliations WHERE hospital_id=? AND physician_id=?",(hospital_id,pid)).fetchone()
+        if not a or not a["active"]: fail(404,"Doctor not found")
+        if c.execute("SELECT count(*) FROM favourites WHERE patient_id=?",(actor,)).fetchone()[0]>=FAVOURITES_MAX:
+            fail(409,f"Saved doctors limit reached ({FAVOURITES_MAX})")
+        fid=str(uuid.uuid4())
+        c.execute("INSERT INTO favourites(id,patient_id,hospital_id,physician_id,created) VALUES(?,?,?,?,?)",(fid,actor,hospital_id,pid,time.time()))
+        audit(c,actor,"favourite_add",fid)   # opaque id: the audit trail never names the doctor a patient saved
+        return favourite_view(c,c.execute("SELECT * FROM favourites WHERE id=?",(fid,)).fetchone())
+@app.delete("/favourites/{hospital_id}/{pid}",status_code=204)
+def remove_favourite(hospital_id:str=FavHospital,pid:str=DoctorId,id=Depends(identity)):
+    actor=patient_only(id); init()
+    with booking_operation() as c:
+        f=c.execute("SELECT id FROM favourites WHERE patient_id=? AND hospital_id=? AND physician_id=?",(actor,hospital_id,pid)).fetchone()
+        if f:
+            c.execute("DELETE FROM favourites WHERE id=?",(f["id"],)); audit(c,actor,"favourite_remove",f["id"])
+    return Response(status_code=204)
 @app.get("/messages")
 def list_messages(id=Depends(identity)):
     role,actor,tenant=id; init()

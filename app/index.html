@@ -73,6 +73,22 @@ section h3{font-size:17px}
 .card .meta{font-size:12.5px;color:var(--muted);margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
 .card .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .card .acts button{flex:1 1 auto}
+.card .acts .save{flex:0 0 auto}
+button.save[aria-pressed=true]{background:var(--surface);color:var(--brand);border-color:var(--brand)}
+.profile{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow);display:grid;gap:14px}
+.profile .head{display:flex;gap:14px;align-items:center}
+.profile .head h3{margin:0;font-size:22px}
+.profile .head p{margin:2px 0 0;color:var(--muted)}
+.profile .avatar{width:56px;height:56px;font-size:19px}
+.profile dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}
+.profile dt{color:var(--muted);font-size:13.5px}.profile dd{margin:0}
+.profile h4{margin:4px 0 0}
+.profile .times,.profile .acts{display:flex;flex-wrap:wrap;gap:8px}
+.profile .about{margin:0;line-height:1.55}
+.roster-profile{display:grid;gap:8px;flex:1 1 100%;width:100%;padding-top:12px;border-top:1px solid var(--line)}
+#roster .item{flex-wrap:wrap}
+#roster .item>div:first-child{flex:1 1 240px}
+.roster-profile textarea{width:100%;min-height:70px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:600}
 .chip.brand{background:var(--brand-soft);color:var(--brand)}
 .stats{display:flex;gap:18px;margin:6px 0}
@@ -278,6 +294,8 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
+<section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
+<section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
 <section id="directory-section" aria-labelledby="dir-h"><div class="sec-h"><div><h2 id="dir-h">Hospitals and doctors</h2><p class="sub">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p></div></div><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
 <h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
 <section id="appointments-section" aria-labelledby="appt-h"><div class="sec-h"><div><h2 id="appt-h">Available appointments</h2><p class="sub">Choose a day, then a time. Times are Manila time.</p></div></div><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear" class="secondary">Show all appointments</button></p><div id="days" class="days" role="group" aria-label="Choose a day"></div><div id="slots"></div></section>
@@ -295,6 +313,10 @@ const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
 let generation=0;
 let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
 let timers=[];  // live hold countdowns for the current view
+let saved=new Map();          // 'hospital|doctor' -> saved entry, for the signed-in patient only (contract §13)
+let saveButtons=[];
+let savedSeq=0;               // only the latest saved-list request may draw it (Codex P2 on #88)
+let profileSeq=0;             // only the latest profile request may draw the panel (Codex P2 on #88)           // save toggles on screen, relabelled when the list arrives
 const expiryRefreshed=new Set(); // one refresh per expired hold, even if the client clock runs ahead of the server
 let expiryCheck=new Set();         // holds whose countdown ended: the next render reports what the server says happened
 const role=p=>p.split('-')[0];
@@ -329,6 +351,7 @@ function clearWorkspace(text){
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;
+  saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
 function showWho(){
@@ -426,6 +449,83 @@ function card(title,subtitle,lines,button,label,kind){
 function verified(text){let p=el('p',text);p.className='unverified';return p}
 function meta(...xs){let p=el('p',xs.filter(Boolean).join(' · '));p.className='meta';return p}
 
+/* ---- Saved doctors (contract §13, N15): private to the patient (directive #11) ---- */
+const favKey=(h,p)=>h+'|'+p;
+function paintSave(b){const on=saved.has(b.key);b.textContent=on?'Saved':'Save';b.setAttribute('aria-pressed',String(on));
+  b.setAttribute('aria-label',(on?'Saved':'Save')+' '+b.who+' (only you can see your saved doctors)')}
+function saveButton(ctx,hospital_id,pid,who){
+  let b=el('button','');b.className='secondary save';b.key=favKey(hospital_id,pid);b.who=who;paintSave(b);saveButtons.push(b);
+  b.onclick=async()=>{
+    if(!current(ctx)||b.disabled)return;b.disabled=true;
+    const on=saved.has(b.key);
+    try{
+      await req(ctx,'/favourites/'+encodeURIComponent(hospital_id)+'/'+encodeURIComponent(pid),on?'DELETE':'PUT');
+      if(!current(ctx))return;
+      await loadSaved(ctx);
+      if(current(ctx))message(on?'Removed '+who+' from your saved doctors.':'Saved '+who+'. Only you can see your saved doctors.');
+    }catch(e){if(current(ctx))message(e.message,true)}
+    finally{b.disabled=false}
+  };
+  return b;
+}
+function renderSaved(ctx,rows){
+  saved=new Map(rows.map(r=>[favKey(r.hospital_id,r.physician_id),r]));
+  saveButtons=saveButtons.filter(b=>b.isConnected!==false);
+  $('saved').replaceChildren();$('saved-section').hidden=!rows.length;
+  for(const r of rows){
+    const status=r.taking_bookings?(r.open_slots?plural(r.open_slots,'open appointment','open appointments'):'No open appointments listed'):'No longer taking bookings at '+r.hospital;
+    let [c,b]=card(r.physician,r.specialty,[el('p',r.hospital+' · '+r.city),wrap('chips',chip(status,r.taking_bookings&&r.open_slots?'brand':''))],
+      'View profile','View profile of '+r.physician+' at '+r.hospital,'doctor');
+    b.disabled=!r.taking_bookings;b.onclick=()=>{if(current(ctx))openProfile(ctx,r.hospital_id,r.physician_id)};
+    const sv=saveButton(ctx,r.hospital_id,r.physician_id,r.physician+' at '+r.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);
+    $('saved').append(c);
+  }
+  for(const b of saveButtons)paintSave(b);
+}
+async function loadSaved(ctx){
+  // loadSaved is the one list that reloads within a screen (after Save or Remove), so an older reply must lose.
+  const mine=++savedSeq;
+  try{const rows=await req(ctx,'/favourites');if(current(ctx)&&mine===savedSeq)renderSaved(ctx,rows)}
+  catch(e){if(current(ctx)&&mine===savedSeq&&!(e instanceof SignedOut))$('saved').replaceChildren(el('p','Saved doctors could not be loaded.'))}
+}
+
+/* ---- Doctor profile (contract §10.11, N13): as the hospital lists it, never "verified" ---- */
+async function openProfile(ctx,hospital_id,pid,quiet=false){
+  // Remembered so a refresh rebuilds it with the new context (Codex on #88): old buttons would capture a dead generation.
+  $('profile').open={hospital_id,pid};const mine=++profileSeq;
+  $('profile-section').hidden=false;if(!quiet)$('profile').replaceChildren(el('p','Loading profile…'));
+  let p;
+  try{p=await req(ctx,'/hospitals/'+encodeURIComponent(hospital_id)+'/physicians/'+encodeURIComponent(pid))}
+  catch(e){if(current(ctx)&&mine===profileSeq)$('profile').replaceChildren(el('p',e.message||'This profile could not be loaded.'));return}
+  if(!current(ctx)||mine!==profileSeq)return;
+  let a=el('span','');a.className='avatar';a.setAttribute('aria-hidden','true');a.setAttribute('data-i',initials(p.name));
+  let who=el('div','');who.append(el('h3',p.name),el('p',p.specialty+' · '+p.hospital+' · '+p.city));
+  const dl=el('dl','');
+  const row=(k,v)=>{dl.append(el('dt',k),el('dd',v))};
+  row('Languages',p.languages&&p.languages.length?p.languages.join(', '):'Not listed');
+  row('Clinic hours',p.clinic_hours||'Not listed');
+  row('Fee',p.fee_php_min==null?NV:(p.fee_php_min===p.fee_php_max?'₱'+p.fee_php_min:'₱'+p.fee_php_min+'–₱'+p.fee_php_max));
+  row('HMO coverage',NV);
+  const about=el('p',p.bio||'The hospital has not written a profile for this doctor yet.');about.className='about';
+  const times=el('div','');times.className='times';
+  if(!p.open_times.length)times.append(el('p','No open appointments listed.'));
+  for(const t of p.open_times){
+    const label=t.time_label+(t.fee_php==null?'':' · ₱'+t.fee_php);
+    times.append(role(ctx.persona)==='patient'
+      ?action(ctx,label,async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:t.slot_id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},false,label+', hold with '+p.name)
+      :el('span',label));
+  }
+  const acts=el('div','');acts.className='acts';
+  if(role(ctx.persona)==='patient')acts.append(saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital));
+  let close=el('button','Close profile');close.className='secondary';close.onclick=()=>{++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null};
+  acts.append(close);
+  $('profile').replaceChildren(wrap('head',a,who),about,dl,el('h4','Open times'),times,
+    meta('Listed by '+p.listed_by+(p.listing_updated_epoch?', updated '+day(p.listing_updated_epoch):'')+'. The hospital wrote this profile; TrenovaHealth does not verify credentials.'),acts);
+  if(quiet)return;
+  const s=$('profile-section');if(s.scrollIntoView)s.scrollIntoView({block:'start'});
+  const h=$('profile-h');if(h.focus)h.focus();
+}
+
 /* ---- Directory (contract §7.5, §10.8, §10.9) ---- */
 function renderDirectory(ctx,hospitals,physicians){
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
@@ -447,7 +547,11 @@ function renderDirectory(ctx,hospitals,physicians){
       wrap('chips',chip(p.fee_php_min==null?fee(null):fee(p.fee_php_min,p.fee_php_max),p.fee_php_min==null?'':'brand'),chip(open)),
       unconfirmed(p.slots_unconfirmed),meta(listed,'HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital,'doctor');
     b.onclick=()=>{if(current(ctx))show({hospital_id:p.hospital_id,physician:p.name,specialty:p.specialty,label:p.name+' at '+p.hospital})};
-    if(role(ctx.persona)==='patient'){   // §12.3: a waitlist is per doctor at a hospital, never a reservation
+    let v=el('button','View profile');v.className='secondary';v.setAttribute('aria-label','View profile of '+p.name+' at '+p.hospital);
+    v.onclick=()=>{if(current(ctx))openProfile(ctx,p.hospital_id,p.id)};
+    b.parentNode?b.parentNode.append(v):c.append(v);
+    if(role(ctx.persona)==='patient'){
+      const sv=saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);   // §12.3: a waitlist is per doctor at a hospital, never a reservation
       let w=action(ctx,'Notify me when a time opens',async()=>{
         const e=await req(ctx,'/waitlist','POST',{hospital_id:p.hospital_id,physician_id:p.id,idempotency_key:crypto.randomUUID()});
         return 'You are on the waitlist for '+p.name+' at '+p.hospital+'. When a time opens you get a message in this app. It is not a booking.'+
@@ -717,8 +821,19 @@ function renderRoster(ctx,rows,specialties){
     ops.append(d.active
       ?action(ctx,'Deactivate',async()=>{await req(ctx,'/admin/physicians/'+d.id+'/deactivate','POST');return d.name+' is hidden from patients and no longer takes bookings.'},false,'Deactivate '+d.name)
       :action(ctx,'Reactivate',async()=>{await req(ctx,'/admin/physicians/'+d.id+'/reactivate','POST');return d.name+' is listed again. Staff must verify each published time before patients can hold it.'},false,'Reactivate '+d.name));
-    if(d.active&&d.upcoming_bookings)ops.append(el('p','Has active bookings: editing and deactivating are blocked until they end.'));
-    row.append(ops);$('roster').append(row);
+    if(d.active&&d.upcoming_bookings)ops.append(el('p','Has active bookings: name, specialty and deactivating are blocked until they end. The profile can still be edited.'));
+    // §10.11: the hospital's own profile text. Shown to patients as written by the hospital, never as verified.
+    const bio=el('textarea','');bio.value=d.bio||'';bio.setAttribute('maxlength','600');bio.setAttribute('aria-label','Profile for '+d.name);
+    const langs=input('text',(d.languages||[]).join(', '),{maxlength:'200'});langs.setAttribute('aria-label','Languages for '+d.name);
+    const hours=input('text',d.clinic_hours||'',{maxlength:'120'});hours.setAttribute('aria-label','Clinic hours for '+d.name);
+    let pf=el('div','');pf.className='roster-profile';
+    pf.append(field('Profile (shown to patients as written by your hospital; do not claim verification, licences or rankings)',bio),
+      field('Languages (comma-separated)',langs),field('Clinic hours',hours),
+      action(ctx,'Save profile',async()=>{
+        await req(ctx,'/admin/physicians/'+d.id,'PATCH',{bio:bio.value,languages:langs.value.split(',').map(x=>x.trim()).filter(Boolean),clinic_hours:hours.value});
+        return 'Profile saved. Patients see it on '+d.name+"'s profile now.";
+      },false,'Save profile of '+d.name));
+    row.append(ops);if(pf)row.append(pf);$('roster').append(row);
   }
 }
 async function loadRoster(ctx){
@@ -741,13 +856,20 @@ async function refresh(successMessage=''){
   $('bookings').replaceChildren(el('p','Loading bookings…'));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();
+  // Saved doctors and an open profile belong to the person who opened them: cleared on every refresh and identity change.
+  saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;
+  if($('profile').persona!==ctx.persona){++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null}
+  $('profile').persona=ctx.persona;
+  if(r!=='patient')saved=new Map();
   $('roster-section').hidden=r!=='admin';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
   $('appointments-section').hidden=r==='admin';$('bookings-section').hidden=r==='admin';
   message(successMessage||'Loading…');
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
   if(r==='staff'){sideLoads.push(loadSchedule(ctx));renderReminders(ctx)}
-  if(r==='patient')sideLoads.push(loadWaitlist(ctx));
+  if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx));
+  // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
+  const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   if(r==='admin'){loadRoster(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
