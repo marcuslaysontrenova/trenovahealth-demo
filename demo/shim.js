@@ -6,7 +6,7 @@
   const status = t => { const n = document.getElementById('demo-status'); if (n) n.textContent = t; };
   const ready = (async () => {
     const m = await manifest;
-    status('Starting the demo in your browser (first visit downloads about ' + m.download_mb + ' MB)…');
+    status('Starting (first visit downloads about ' + m.download_mb + ' MB)…');
     const py = await loadPyodide({ indexURL: 'pyodide/' });
     await py.loadPackage(m.pyodide_packages);
     await py.loadPackage(m.wheels.map(w => new URL('wheels/' + w, document.baseURI).href));
@@ -15,10 +15,10 @@
       py.FS.writeFile('/home/pyodide/app/' + f, await (await realFetch('app/' + f)).text());
     }
     py.runPython(await (await realFetch('demo/asgi_bridge.py')).text());
-    status('Demo running in your browser · build ' + m.build + ' · synthetic data · resets when you reload');
+    status('Ready · build ' + m.build + ' · sample data resets when you reload');
     return py.globals.get('handle');
   })();
-  ready.catch(e => status('The demo could not start in this browser: ' + e.message));
+  ready.catch(e => status('TrenovaHealth could not start in this browser: ' + e.message));
   window.fetch = async function (path, opts = {}) {
     // App API calls are root-relative ("/slots?..."): they go to the in-browser app, never the network.
     if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')) return api(path, opts);

@@ -1,11 +1,58 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrenovaHealth · Local demonstration</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrenovaHealth · Book hospital appointments</title>
 <style>
-:root{font-family:system-ui,sans-serif;color:#142d39;background:#f1f6f7}body{margin:0}header{background:#144b55;color:white;padding:30px max(24px,calc((100% - 1100px)/2));}header h1{margin:0;font-size:34px;letter-spacing:-1px}header p{margin:6px 0 0;color:#dfedee}main{max-width:1060px;margin:auto;padding:24px}.notice{border-left:4px solid #cc8b00;background:#fff6d8;padding:12px;border-radius:5px}h2{margin-top:28px}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:16px;background:white;border-radius:8px}label{display:flex;flex-direction:column;gap:4px;font-size:13px}input,select,button{font:inherit;padding:10px;border:1px solid #b7cdd0;border-radius:6px}button{background:#146a64;color:white;cursor:pointer}button.secondary{background:white;color:#146a64;border-color:#146a64}button:disabled{background:#8b9b9b;color:white;border-color:#8b9b9b;cursor:not-allowed}.item{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:18px;display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0}.item h3{margin:0 0 6px}.item p{margin:4px 0;color:#526971}.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.status{font-weight:bold;color:#146a64}.state-held{color:#8a5a00;font-weight:bold}.state-confirmed{color:#146a64;font-weight:bold}.state-ended{color:#6b5b5b;font-weight:bold}.err{color:#a72727}footer{padding:20px;color:#546b76}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.card{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:4px}.card h4{margin:0}.card p{margin:2px 0;color:#526971;font-size:14px}.card button{margin-top:6px;align-self:flex-start}.unverified{color:#7a4f00}.inactive{border-style:dashed;border-color:#7d8f93;background:#f4f6f6}.inactive h3::after{content:' (inactive)';font-weight:normal;color:#526971}.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#e3f0f1;padding:8px 12px;border-radius:6px}[hidden]{display:none!important}.form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;margin:10px 0}button:focus-visible,input:focus-visible,select:focus-visible,#msg:focus-visible{outline:3px solid #efb43a}@media(max-width:600px){.item{align-items:stretch;flex-direction:column}}
-</style><header><h1>TrenovaHealth</h1><p>Find participating hospitals, doctors and open appointment times</p></header><main>
+:root{font-family:system-ui,sans-serif;color:#142d39;background:#f1f6f7}body{margin:0}header{background:#144b55;color:white;padding:30px max(24px,calc((100% - 1100px)/2));}header h1{margin:0;font-size:34px;letter-spacing:-1px}header p{margin:6px 0 0;color:#dfedee}main{max-width:1060px;margin:auto;padding:24px}.notice{border-left:4px solid #cc8b00;background:#fff6d8;padding:12px;border-radius:5px}h2{margin-top:28px}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:16px;background:white;border-radius:8px}label{display:flex;flex-direction:column;gap:4px;font-size:13px}input,select,button{font:inherit;padding:10px;border:1px solid #b7cdd0;border-radius:6px}button{background:#146a64;color:white;cursor:pointer}button.secondary{background:white;color:#146a64;border-color:#146a64}button:disabled{background:#8b9b9b;color:white;border-color:#8b9b9b;cursor:not-allowed}.item{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:18px;display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0}.item h3{margin:0 0 6px}.item p{margin:4px 0;color:#526971}.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.status{font-weight:bold;color:#146a64}.state-held{color:#8a5a00;font-weight:bold}.state-confirmed{color:#146a64;font-weight:bold}.state-ended{color:#6b5b5b;font-weight:bold}.err{color:#a72727}footer{padding:20px;color:#546b76}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.card{background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:4px}.card h4{margin:0}.card p{margin:2px 0;color:#526971;font-size:14px}.card button{margin-top:6px;align-self:flex-start}.unverified{color:#7a4f00}.inactive{border-style:dashed;border-color:#7d8f93;background:#f4f6f6}.inactive h3::after{content:' (inactive)';font-weight:normal;color:#526971}.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#e3f0f1;padding:8px 12px;border-radius:6px}[hidden]{display:none!important}header .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}button.ghost{background:transparent;border-color:#cfe3e4;color:#fff}#home{margin-bottom:8px}.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center;background:linear-gradient(135deg,#ffffff,#e6f4f3);border-radius:16px;padding:28px;margin-bottom:8px}.eyebrow{margin:0;color:#146a64;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:13px}.hero-h{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 12px;letter-spacing:-.5px}.hero-p{color:#3d5660;margin:0 0 18px;line-height:1.5}.hero-ops{display:flex;gap:10px;flex-wrap:wrap}.hero-ops button{padding:12px 18px;font-weight:600}.scene{width:100%;height:auto;display:block}.home-h{margin:30px 0 12px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;color:#142d39;border:0;border-radius:14px;padding:16px;font-weight:700;font-size:17px;transition:transform .15s}.tile:hover{transform:translateY(-3px)}.tile svg{width:44px;height:44px;margin-bottom:6px}.tile span{font-weight:400;font-size:13px;color:#3d5660}.t1{background:#fde4e1}.t2{background:#e0effb}.t3{background:#dff3ea}.t4{background:#efe8fb}.steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.steps li{background:#fff;border:1px solid #d8e5e7;border-radius:14px;padding:18px}.steps h3{margin:8px 0 6px}.steps p{margin:0;color:#526971;line-height:1.45}.steps b{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#146a64;color:#fff}.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.role{background:#144b55;color:#fff;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px}.role h3{margin:0}.role p{margin:0 0 8px;color:#dfedee;flex:1;line-height:1.45}.role button{background:#fff;color:#144b55;border-color:#fff;font-weight:600;align-self:flex-start}.trust{margin:22px 0 6px;color:#3d5660;font-size:14px;text-align:center}.avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#dff3ea;color:#146a64;font-weight:700}.avatar::before{content:attr(data-i)}.avatar.hosp{border-radius:10px;background:#e0effb;color:#144b55}.card .head{display:flex;gap:10px;align-items:center}.card{border-radius:12px;box-shadow:0 1px 3px rgba(20,45,57,.06)}.ambulance{animation:drive 7s linear infinite}.siren{animation:blink .6s steps(2) infinite}.ecg{stroke-dasharray:200;animation:beat 2.4s linear infinite}.cloud{animation:float 9s ease-in-out infinite alternate}.person{animation:bob 3s ease-in-out infinite}.p2{animation-delay:-1.5s}.slip{animation:pop 4s ease-in-out infinite}.cross{transform-box:fill-box;transform-origin:center;animation:pulse 2.4s ease-in-out infinite}@keyframes drive{from{transform:translate(-90px,196px)}to{transform:translate(420px,196px)}}@keyframes blink{50%{fill:#3a7bd5}}@keyframes beat{from{stroke-dashoffset:200}to{stroke-dashoffset:-200}}@keyframes float{to{transform:translateX(40px)}}@keyframes bob{50%{translate:0 -3px}}@keyframes pop{0%,100%{opacity:.35}40%,80%{opacity:1}}@keyframes pulse{50%{transform:scale(1.12)}}@media(prefers-reduced-motion:reduce){.scene *{animation:none!important}.ambulance{transform:translate(20px,196px)}.tile{transition:none}}@media(max-width:700px){.hero{grid-template-columns:1fr;padding:20px}}.form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:white;border:1px solid #d8e5e7;border-radius:8px;padding:14px;margin:10px 0}button:focus-visible,input:focus-visible,select:focus-visible,#msg:focus-visible{outline:3px solid #efb43a}@media(max-width:600px){.item{align-items:stretch;flex-direction:column}}
+</style><header><div class="bar"><div><h1>TrenovaHealth</h1><p>Find participating hospitals, doctors and open appointment times</p></div><button id="home-open" class="ghost" hidden>About TrenovaHealth</button></div></header><main>
+<section id="home" aria-label="About TrenovaHealth">
+<div class="hero"><div class="hero-text">
+<p class="eyebrow">Hospital appointments, made simple</p>
+<h2 class="hero-h">See open times. Hold one. The hospital confirms.</h2>
+<p class="hero-p">TrenovaHealth shows participating hospitals, their doctors and the times they have published. Hold a time in a few taps; the hospital's scheduling staff confirm it, and you follow every booking in one place.</p>
+<div class="hero-ops"><button id="try-patient">Book an appointment</button><button id="try-how" class="secondary">How it works</button></div>
+</div>
+<svg class="scene" viewBox="0 0 400 260" role="img" aria-labelledby="scene-t"><title id="scene-t">Illustration: a hospital, an ambulance, a doctor and a nurse</title>
+<rect x="0" y="0" width="400" height="260" rx="18" fill="#dff1f0"/>
+<circle class="sun" cx="340" cy="46" r="20" fill="#ffd36b"/>
+<g class="cloud"><ellipse cx="80" cy="44" rx="28" ry="11" fill="#fff"/><ellipse cx="98" cy="38" rx="18" ry="10" fill="#fff"/></g>
+<rect x="150" y="58" width="150" height="132" rx="6" fill="#fff" stroke="#9cc9c6" stroke-width="2"/>
+<rect x="150" y="58" width="150" height="22" rx="6" fill="#144b55"/>
+<text x="225" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">HOSPITAL</text>
+<g class="cross"><rect x="214" y="88" width="22" height="22" rx="4" fill="#e24b4b"/><rect x="222" y="91" width="6" height="16" fill="#fff"/><rect x="217" y="96" width="16" height="6" fill="#fff"/></g>
+<g fill="#bfe3e1"><rect x="162" y="96" width="22" height="16" rx="2"/><rect x="266" y="96" width="22" height="16" rx="2"/><rect x="162" y="124" width="22" height="16" rx="2"/><rect x="194" y="124" width="22" height="16" rx="2"/><rect x="234" y="124" width="22" height="16" rx="2"/><rect x="266" y="124" width="22" height="16" rx="2"/></g>
+<rect x="208" y="152" width="34" height="38" rx="3" fill="#146a64"/>
+<rect x="0" y="190" width="400" height="70" fill="#c9dfe1"/><rect x="0" y="222" width="400" height="4" fill="#fff" class="lane"/>
+<g class="person" transform="translate(84 150)"><circle cx="0" cy="0" r="9" fill="#f2c4a0"/><path d="M-9 -3 q9 -12 18 0" fill="#3b2a22"/><rect x="-11" y="11" width="22" height="30" rx="7" fill="#fff" stroke="#9cc9c6"/><path d="M-5 16 q5 10 10 0" stroke="#146a64" stroke-width="2" fill="none"/><text x="0" y="-16" text-anchor="middle" font-size="9" fill="#144b55" font-family="system-ui,sans-serif">Doctor</text></g>
+<g class="person p2" transform="translate(118 152)"><circle cx="0" cy="0" r="8" fill="#c98e65"/><path d="M-8 -2 q8 -11 16 0" fill="#1f1a17"/><rect x="-7" y="-12" width="14" height="5" rx="2" fill="#fff" stroke="#e24b4b"/><rect x="-10" y="10" width="20" height="28" rx="7" fill="#7fc8c2"/><text x="0" y="-18" text-anchor="middle" font-size="9" fill="#144b55" font-family="system-ui,sans-serif">Nurse</text></g>
+<g class="ambulance"><rect x="0" y="0" width="74" height="30" rx="5" fill="#fff" stroke="#9cb4b8" stroke-width="2"/><rect x="50" y="4" width="20" height="12" rx="2" fill="#bfe3e1"/><rect x="18" y="9" width="14" height="4" fill="#e24b4b"/><rect x="23" y="4" width="4" height="14" fill="#e24b4b"/><rect class="siren" x="10" y="-6" width="10" height="6" rx="2" fill="#e24b4b"/><circle cx="16" cy="32" r="6" fill="#33454b"/><circle cx="58" cy="32" r="6" fill="#33454b"/></g>
+<polyline class="ecg" points="20,120 60,120 70,104 80,136 90,112 98,120 140,120" fill="none" stroke="#e24b4b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<g class="slip"><rect x="292" y="150" width="96" height="44" rx="8" fill="#fff" stroke="#146a64" stroke-width="2"/><text x="302" y="168" font-size="10" fill="#526971" font-family="system-ui,sans-serif">Sat 26 Dec 09:00</text><text x="302" y="184" font-size="11" font-weight="700" fill="#146a64" font-family="system-ui,sans-serif">✓ Confirmed</text></g>
+</svg></div>
+<h2 class="home-h">Find care by specialty</h2>
+<div class="tiles">
+<button class="tile t1" id="spec-cardiology"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40 C6 28 6 12 16 10 c4 -1 7 1 8 5 c1 -4 4 -6 8 -5 c10 2 10 18 -8 30z" fill="#e24b4b"/><polyline points="12,24 19,24 22,18 26,30 29,24 36,24" fill="none" stroke="#fff" stroke-width="2.5"/></svg>Cardiology<span>Heart and blood vessels</span></button>
+<button class="tile t2" id="spec-pediatrics"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="18" r="9" fill="#f2c4a0"/><circle cx="16" cy="10" r="4" fill="#f2c4a0"/><circle cx="32" cy="10" r="4" fill="#f2c4a0"/><rect x="14" y="28" width="20" height="14" rx="7" fill="#5aa9e6"/><circle cx="21" cy="17" r="1.5" fill="#333"/><circle cx="27" cy="17" r="1.5" fill="#333"/></svg>Pediatrics<span>Babies, children and teens</span></button>
+<button class="tile t3" id="spec-internal-medicine"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 8 v12 a10 10 0 0 0 20 0 v-12" fill="none" stroke="#146a64" stroke-width="3"/><path d="M24 30 v4 a7 7 0 0 0 14 0 v-4" fill="none" stroke="#146a64" stroke-width="3"/><circle cx="38" cy="27" r="4" fill="#7fc8c2" stroke="#146a64" stroke-width="2"/></svg>Internal Medicine<span>Adult check-ups and illness</span></button>
+<button class="tile t4" id="spec-all"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="14" width="32" height="26" rx="4" fill="#fff" stroke="#144b55" stroke-width="2.5"/><rect x="20" y="20" width="8" height="14" fill="#e24b4b"/><rect x="17" y="23" width="14" height="8" fill="#e24b4b"/><path d="M16 14 v-5 h16 v5" fill="none" stroke="#144b55" stroke-width="2.5"/></svg>All hospitals<span>Browse every listing</span></button>
+</div>
+<h2 class="home-h" id="how-h">How it works</h2>
+<ol class="steps">
+<li><b>1</b><h3>Find a doctor</h3><p>Search by specialty or city. Hospitals list their own doctors, fees and times; TrenovaHealth does not rate or rank them.</p></li>
+<li><b>2</b><h3>Hold a time</h3><p>Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.</p></li>
+<li><b>3</b><h3>The hospital confirms</h3><p>The hospital's scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.</p></li>
+</ol>
+<h2 class="home-h">Built for patients and hospitals</h2>
+<div class="roles">
+<div class="role"><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Open the patient view</button></div>
+<div class="role"><h3>Hospital scheduling staff</h3><p>Confirm holds, publish times and run reminders. Staff never see what a patient is being seen for.</p><button id="try-staff">Open the staff view</button></div>
+<div class="role"><h3>Hospital admins</h3><p>Keep the hospital's doctor roster. Admins have no access to bookings.</p><button id="try-admin">Open the admin view</button></div>
+</div>
+<p class="trust">No paid rankings, ratings or reviews · Fees and HMO coverage are shown exactly as each hospital lists them · Private: staff confirm bookings without seeing who the patient is, and admins see no bookings</p>
+</section>
+
 <p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
 <div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
+<div id="workspace">
 <section id="bookings-section" aria-labelledby="book-h"><h2 id="book-h">Booking workspace</h2><div id="bookings"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><h2 id="wait-h">Waitlist and messages</h2><p class="notice">Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><h2 id="roster-h">Doctor roster</h2><p class="notice">Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</p><div id="roster-add" class="form"></div><div id="roster"></div></section>
@@ -13,7 +60,8 @@
 <section id="directory-section" aria-labelledby="dir-h"><h2 id="dir-h">Hospitals and doctors</h2><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div><p class="notice">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p>
 <h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
 <section id="appointments-section" aria-labelledby="appt-h"><h2 id="appt-h">Available appointments</h2><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear">Show all appointments</button></p><div id="slots"></div></section>
-<footer>Non-production starter · Demo HMO eligibility is unknown.</footer></main>
+</div>
+<footer>TrenovaHealth MVP · HMO coverage is shown only as each hospital lists it.</footer></main>
 <script>
 const $=id=>document.getElementById(id);
 const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
@@ -25,6 +73,7 @@ let expiryCheck=new Set();         // holds whose countdown ended: the next rend
 const role=p=>p.split('-')[0];
 const tenant=p=>p.split('-')[1];
 /* ---- Identity (contract §2, #59; A13): the session cookie is the only identity the page sends ---- */
+let homeOpen=false;    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
 let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
 let signinSeq=0, signinChain=Promise.resolve();
@@ -56,6 +105,7 @@ function clearWorkspace(text){
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
 function showWho(){
+  $('home').hidden=!!session&&!homeOpen;$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
   $('who').textContent='Signed in as '+(PERSONA_NAMES[session.persona]||session.persona)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
@@ -67,7 +117,7 @@ function signedOut(text){
 function signIn(persona){
   // Sign-ins run one at a time, and only the latest one asked for is sent, so the cookie always
   // belongs to the persona last chosen (a slow earlier sign-in can never win the race).
-  const seq=++signinSeq;
+  const seq=++signinSeq;homeOpen=false;
   ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
   const passcode=authMode==='hosted'?$('passcode').value:undefined;
   signinChain=signinChain.then(async()=>{
@@ -127,8 +177,12 @@ const manila=epoch=>{const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padSta
 const day=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+m.y};
 function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
 function show(f){focus=f;refresh()}
-function card(title,lines,button,label){
-  let c=el('article','');c.className='card';c.append(el('h4',title));
+const initials=name=>name.replace(/^Dr\.\s*/,'').split(/\s+/).filter(Boolean).slice(-2).map(w=>w[0]).join('').toUpperCase();
+function card(title,lines,button,label,kind){
+  let c=el('article','');c.className='card';
+  if(kind){let a=el('span','');a.className='avatar'+(kind==='hospital'?' hosp':'');a.setAttribute('aria-hidden','true');
+    a.setAttribute('data-i',kind==='hospital'?'H':initials(title));let h=el('div','');h.className='head';h.append(a,el('h4',title));c.append(h)}
+  else c.append(el('h4',title));
   for(let l of lines)if(l)c.append(typeof l==='string'?el('p',l):l);
   let b=el('button',button);b.setAttribute('aria-label',label);c.append(b);return [c,b];
 }
@@ -142,7 +196,7 @@ function renderDirectory(ctx,hospitals,physicians){
   for(let h of hospitals){
     let [c,b]=card(h.name,[h.city,h.specialties.length?h.specialties.join(', '):'No listed specialties',
       plural(h.physician_count,'doctor','doctors')+' · '+plural(h.slots_available,'open appointment','open appointments'),
-      unconfirmed(h.slots_unconfirmed),verified('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name);
+      unconfirmed(h.slots_unconfirmed),verified('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
     b.onclick=()=>{if(current(ctx))show({hospital_id:h.id,label:h.name})};
     $('hospitals').append(c);
   }
@@ -152,7 +206,7 @@ function renderDirectory(ctx,hospitals,physicians){
     const listed=p.listed_by?'Listed by '+p.listed_by+(p.listing_updated_epoch?', updated '+day(p.listing_updated_epoch):''):null;
     let [c,b]=card(p.name,[p.specialty,p.hospital+' · '+p.city,
       p.fee_php_min==null?verified(fee(null)):fee(p.fee_php_min,p.fee_php_max),
-      open,unconfirmed(p.slots_unconfirmed),listed,verified('HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital);
+      open,unconfirmed(p.slots_unconfirmed),listed,verified('HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital,'doctor');
     b.onclick=()=>{if(current(ctx))show({hospital_id:p.hospital_id,physician:p.name,specialty:p.specialty,label:p.name+' at '+p.hospital})};
     if(role(ctx.persona)==='patient'){   // §12.3: a waitlist is per doctor at a hospital, never a reservation
       let w=action(ctx,'Notify me when a time opens',async()=>{
@@ -448,6 +502,26 @@ $('focus-clear').onclick=()=>{focus=null;refresh()};
 $('persona').onchange=()=>{focus=null;if(authMode==='local')signIn($('persona').value);else{++signinSeq;signedOut('Enter the demo passcode and choose Sign in.');$('msg').className=''}};
 $('signin').onclick=()=>{focus=null;signIn($('persona').value)};
 $('signout').onclick=()=>{focus=null;signOut()};
+// Front page (DA-72): each button signs in as a demo persona and goes to the part of the app it names.
+const toApp=id=>{const n=$(id);if(n&&n.scrollIntoView)n.scrollIntoView({block:'start'})};
+function tryAs(persona,specialty,target){
+  focus=null;$('persona').value=persona;if(specialty!==undefined){$('specialty').value=specialty;$('city').value=''}
+  // Hosted: like choosing in the dropdown, this cancels any sign-in in flight so the latest choice wins (Codex, #79).
+  if(authMode==='hosted'){++signinSeq;homeOpen=false;signedOut('Enter the demo passcode and choose Sign in.');$('msg').className='';
+    if($('passcode').focus)$('passcode').focus();toApp('passcode-wrap');return}
+  if(session&&session.persona===persona){homeOpen=false;showWho();refresh().then(()=>toApp(target));return}
+  signIn(persona);signinChain.then(()=>toApp(target));
+}
+$('try-patient').onclick=$('try-patient-2').onclick=()=>tryAs('patient-a',undefined,'workspace');
+$('try-staff').onclick=()=>tryAs('staff-north',undefined,'workspace');
+$('try-admin').onclick=()=>tryAs('admin-north',undefined,'workspace');
+$('try-how').onclick=()=>toApp('how-h');
+$('spec-cardiology').onclick=()=>tryAs('patient-a','Cardiology','directory-section');
+$('spec-pediatrics').onclick=()=>tryAs('patient-a','Pediatrics','directory-section');
+$('spec-internal-medicine').onclick=()=>tryAs('patient-a','Internal Medicine','directory-section');
+$('spec-all').onclick=()=>tryAs('patient-a','','directory-section');
+$('home-open').onclick=()=>{homeOpen=true;showWho();toApp('home')};
+
 async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
   showWho();clearWorkspace('Loading…');

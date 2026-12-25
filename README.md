@@ -1,18 +1,21 @@
-# TrenovaHealth — public browser demo
+# TrenovaHealth
 
-**What this is:** a demonstration of the TrenovaHealth appointment app (find a hospital and doctor, hold an open
-time, hospital staff confirm it), running **entirely in your browser**.
+**Book hospital appointments in the Philippines.** See the doctors and times participating hospitals publish,
+hold a time in a few taps, and the hospital's scheduling staff confirm it.
 
-- **Synthetic data only.** No real hospitals, doctors, patients, appointments, fees or HMO coverage.
-- **Nothing is sent anywhere.** There is no server: the app runs inside the page (Python compiled to WebAssembly),
-  and the page's security policy forbids requests to any other site.
-- **Private to your tab.** What you do stays in your browser tab and is gone when you reload.
-- **Not medical advice and not a booking service.** For urgent medical needs, seek appropriate emergency care.
+**Open it:** https://marcuslaysontrenova.github.io/trenovahealth-demo/
 
-Choose a demo persona (a patient, hospital scheduling staff or a hospital admin), then **Sign in**.
+- **Patients:** find care by specialty or city, hold a time, follow bookings and doctor waitlists.
+- **Hospital scheduling staff:** confirm holds, publish times and send reminders, without seeing what a patient is being seen for.
+- **Hospital admins:** keep the hospital's own doctor roster.
+- **No paid rankings, ratings or reviews.** Fees and HMO coverage appear exactly as each hospital lists them.
+
+**MVP preview.** This version uses sample hospitals and doctors. There are no real bookings or payments, and it runs
+entirely in your browser: nothing you enter leaves it, and it resets when you reload. Not medical advice: for urgent
+medical needs, seek emergency care.
 
 ## Release
-Built from the reviewed development commit `6274dbe` (private source repository), after its tests passed.
+Built from the reviewed development commit `735e9c7` (private source repository), after its tests passed.
 This repository holds only the built site; it is updated by hand for each reviewed release.
 
 ## Third-party software included
