@@ -5,15 +5,14 @@
 <p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
 <div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
-<div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
-<section id="roster-section" aria-labelledby="roster-h" hidden><h2 id="roster-h">Doctor roster</h2><p class="notice">Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</p><div id="roster-add" class="form"></div><div id="roster"></div></section>
-<section id="schedule-section" aria-labelledby="schedule-h" hidden><h2 id="schedule-h">Schedule</h2><p class="notice">Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
-<section id="directory-section" aria-labelledby="dir-h"><h2 id="dir-h">Hospitals and doctors</h2><p class="notice">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p>
-<h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
-<section id="appointments-section" aria-labelledby="appt-h"><h2 id="appt-h">Available appointments</h2><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear">Show all appointments</button></p><div id="slots"></div></section>
 <section id="bookings-section" aria-labelledby="book-h"><h2 id="book-h">Booking workspace</h2><div id="bookings"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><h2 id="wait-h">Waitlist and messages</h2><p class="notice">Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
+<section id="roster-section" aria-labelledby="roster-h" hidden><h2 id="roster-h">Doctor roster</h2><p class="notice">Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</p><div id="roster-add" class="form"></div><div id="roster"></div></section>
+<section id="schedule-section" aria-labelledby="schedule-h" hidden><h2 id="schedule-h">Schedule</h2><p class="notice">Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
+<section id="directory-section" aria-labelledby="dir-h"><h2 id="dir-h">Hospitals and doctors</h2><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div><p class="notice">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p>
+<h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
+<section id="appointments-section" aria-labelledby="appt-h"><h2 id="appt-h">Available appointments</h2><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear">Show all appointments</button></p><div id="slots"></div></section>
 <footer>Non-production starter · Demo HMO eligibility is unknown.</footer></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -58,7 +57,7 @@ function clearWorkspace(text){
 }
 function showWho(){
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
-  const ends=new Date(session.expires*1000).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Manila'});
+  const ends=manila(session.expires).hm;
   $('who').textContent='Signed in as '+(PERSONA_NAMES[session.persona]||session.persona)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
@@ -120,7 +119,12 @@ function select(options,value){let s=el('select','');for(let [v,t] of options){l
 const NV='Not verified';
 const fee=(a,b)=>a==null?'Fee: '+NV:(a===b?'Fee: ₱'+a:'Fee: ₱'+a+'–₱'+b);
 const plural=(n,one,many)=>n+' '+(n===1?one:many);
-const day=epoch=>new Date(epoch*1000).toLocaleDateString('en-PH',{timeZone:'Asia/Manila',day:'numeric',month:'short',year:'numeric'});
+// One date style everywhere (DA-55), matching the server's §9.5 labels ("Sat 26 Dec 09:00"). Built by hand from
+// Manila time (UTC+8, no daylight saving), because browsers' locale data differs (e.g. "Sept" against "Sep").
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const manila=epoch=>{const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padStart(2,'0');
+  return {wd:WD[t.getUTCDay()],d:p(t.getUTCDate()),mo:MO[t.getUTCMonth()],y:t.getUTCFullYear(),hm:p(t.getUTCHours())+':'+p(t.getUTCMinutes())}};
+const day=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+m.y};
 function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
 function show(f){focus=f;refresh()}
 function card(title,lines,button,label){
@@ -314,9 +318,11 @@ async function loadSchedule(ctx){
 /* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
 const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
 const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder'};
-const when=epoch=>new Date(epoch*1000).toLocaleString('en-PH',{timeZone:'Asia/Manila',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const when=epoch=>{const m=manila(epoch);return m.wd+' '+m.d+' '+m.mo+' '+m.hm};
 function renderWaitlist(ctx,entries,msgs){
   $('waitlist').replaceChildren();$('messages').replaceChildren();
+  // An empty section only pushes search further down a phone screen; it appears once there is something in it.
+  $('waitlist-section').hidden=!entries.length&&!msgs.length;
   if(!entries.length)$('waitlist').append(el('p','You are not on any waitlist. Use "Notify me when a time opens" on a doctor.'));
   for(const w of entries){
     let row=el('article','');row.className='item';let left=el('div','');
@@ -434,7 +440,8 @@ async function refresh(successMessage=''){
     message(e.message,true);
   }
 }
-$('search').onclick=()=>{focus=null;refresh()};
+// The results sit below a person's own bookings (DA-54), so a search brings them into view.
+$('search').onclick=()=>{focus=null;refresh().then(()=>{const d=$('directory-section');if(d&&d.scrollIntoView&&!d.hidden)d.scrollIntoView({block:'start'})})};
 $('focus-clear').onclick=()=>{focus=null;refresh()};
 // Choosing a persona signs in as that persona. Locally that happens at once; hosted mode waits for
 // the passcode and the Sign in button.

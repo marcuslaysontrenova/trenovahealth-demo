@@ -12,7 +12,7 @@ time, hospital staff confirm it), running **entirely in your browser**.
 Choose a demo persona (a patient, hospital scheduling staff or a hospital admin), then **Sign in**.
 
 ## Release
-Built from the reviewed development commit `0357482` (private source repository), after its tests passed.
+Built from the reviewed development commit `6274dbe` (private source repository), after its tests passed.
 This repository holds only the built site; it is updated by hand for each reviewed release.
 
 ## Third-party software included
