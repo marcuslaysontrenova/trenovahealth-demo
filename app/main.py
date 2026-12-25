@@ -274,6 +274,10 @@ def time_label(d):
     if d["starts_at"] is None: return d["start_label"]
     return datetime.fromtimestamp(d["starts_at"],MANILA).strftime("%a %d %b %H:%M")
 def is_past(d,now=None): return d["starts_at"] is not None and d["starts_at"]<=(now or time.time())
+def require_published(s):
+    """Contract §9: NULL starts_at means the time is not published. Such a slot is never bookable: a database made
+    before the starts_at migration keeps NULL until staff set a time (Codex, RC-4 review #90). Same rule as holdable()."""
+    if s["starts_at"] is None: fail(409,"Slot time is not published")
 def expire(c):
     rows=c.execute("SELECT id,slot_id FROM bookings WHERE state='held' AND expires<=?",(time.time(),)).fetchall()
     for r in rows:
@@ -389,7 +393,7 @@ def slots(specialty:str="",city:str="",id=Depends(identity)):
         result=[]
         for r in rows:
             d=dict(r); d["free"]=not c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone()
-            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and not is_past(d) else "unavailable")
+            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and d['starts_at'] is not None and not is_past(d) else "unavailable")
             result.append({"id":d["id"],"hospital":d["hospital_name"],"hospital_id":d["hospital_id"],"city":d["city"],"physician":d["dname"],"specialty":d["dspec"],"time_label":time_label(d),"starts_at":iso_utc(d["starts_at"]),"fee_php":d["fee"],"coverage":"unknown","availability":status,"updated_epoch":d["updated"],"reason":"Matches selected specialty/location; order by synthetic fee"})
         return result
 # ---- Directory (contract §7). Verified facts only: every value is derived from stored records.
@@ -502,6 +506,7 @@ def hold(body:Hold,id=Depends(identity)):
         if not s: fail(404,"Slot not found")
         doctor_taking_bookings(c,s)
         if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        require_published(s)
         if is_past(s): fail(409,"Slot time has passed")
         check_hold_fairness(c,actor,body.slot_id)
         # Counted under BEGIN IMMEDIATE after expire(), so concurrent holds by one patient serialize
@@ -598,6 +603,7 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         if not s: fail(404,"Slot not found")
         doctor_taking_bookings(c,s)
         if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        require_published(s)
         if is_past(s): fail(409,"Slot time has passed")
         check_hold_fairness(c,actor,body.slot_id)
         c.execute("UPDATE bookings SET state='rescheduled' WHERE id=?",(bid,))
