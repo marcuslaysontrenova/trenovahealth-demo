@@ -46,7 +46,8 @@
   }
   // Warm up on intent. With data saver on, start only when the visitor actually presses a control or types.
   const saveData = !!(navigator.connection && navigator.connection.saveData);
-  const intent = e => { if (e.target && e.target.closest && e.target.closest('button,select,input,a')) boot(); };
+  // The emergency panel ([data-no-boot]) never starts the runtime: calling 911 must not cost a download.
+  const intent = e => { const t = e.target; if (t && t.closest && !t.closest('[data-no-boot]') && t.closest('button,select,input,a')) boot(); };
   if (!saveData) { addEventListener('pointerover', intent, { passive: true }); addEventListener('focusin', intent); }
   addEventListener('pointerdown', intent, { passive: true });
   addEventListener('keydown', intent);

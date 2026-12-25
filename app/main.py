@@ -274,6 +274,10 @@ def time_label(d):
     if d["starts_at"] is None: return d["start_label"]
     return datetime.fromtimestamp(d["starts_at"],MANILA).strftime("%a %d %b %H:%M")
 def is_past(d,now=None): return d["starts_at"] is not None and d["starts_at"]<=(now or time.time())
+def time_open(d,now=None):
+    """The one availability rule for a slot's time (contract §9): published and still in the future. Every place that
+    shows or counts availability uses this, so none can disagree with hold and reschedule (Codex, RC-4 #90 and #94)."""
+    return d["starts_at"] is not None and not is_past(d,now)
 def require_published(s):
     """Contract §9: NULL starts_at means the time is not published. Such a slot is never bookable: a database made
     before the starts_at migration keeps NULL until staff set a time (Codex, RC-4 review #90). Same rule as holdable()."""
@@ -393,7 +397,7 @@ def slots(specialty:str="",city:str="",id=Depends(identity)):
         result=[]
         for r in rows:
             d=dict(r); d["free"]=not c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone()
-            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and d['starts_at'] is not None and not is_past(d) else "unavailable")
+            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and time_open(d) else "unavailable")
             result.append({"id":d["id"],"hospital":d["hospital_name"],"hospital_id":d["hospital_id"],"city":d["city"],"physician":d["dname"],"specialty":d["dspec"],"time_label":time_label(d),"starts_at":iso_utc(d["starts_at"]),"fee_php":d["fee"],"coverage":"unknown","availability":status,"updated_epoch":d["updated"],"reason":"Matches selected specialty/location; order by synthetic fee"})
         return result
 # ---- Directory (contract §7). Verified facts only: every value is derived from stored records.
@@ -408,7 +412,7 @@ def directory_slots(c):
     for r in rows:
         d=dict(r); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
         d["taken"]=bool(c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone())
-        d["fresh"]=now-d["updated"]<=STALE_AFTER; d["available"]=d["fresh"] and not d["taken"] and not is_past(d,now)
+        d["fresh"]=now-d["updated"]<=STALE_AFTER; d["available"]=d["fresh"] and not d["taken"] and time_open(d,now)
         out.append(d)
     return out
 def contains(value,needle): return needle.lower() in (value or "").lower()

@@ -1,8 +1,8 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
 <style>
-:root{--bg:#f5f7fa;--surface:#fff;--surface-2:#f0f4f8;--ink:#0d1b2a;--muted:#4f5e70;--line:#e1e7ef;--brand:#0a5c66;--brand-2:#0e7c86;--brand-soft:#e6f3f4;--on-brand:#fff;--navy:#0b2540;--held:#8a4b00;--held-bg:#fff4e0;--ok:#0d6b43;--ok-bg:#e4f5ec;--end:#5b6472;--end-bg:#eef0f3;--err:#b42318;--info-bg:#eef4fb;--info-line:#c9dbf0;--shadow:0 1px 2px rgba(13,27,42,.05),0 4px 16px rgba(13,27,42,.06);--focus:#e0a400;
+:root{--bg:#f5f7fa;--surface:#fff;--surface-2:#f0f4f8;--ink:#0d1b2a;--muted:#4f5e70;--line:#e1e7ef;--brand:#0a5c66;--brand-2:#0e7c86;--brand-soft:#e6f3f4;--on-brand:#fff;--navy:#0b2540;--held:#8a4b00;--held-bg:#fff4e0;--ok:#0d6b43;--ok-bg:#e4f5ec;--end:#5b6472;--end-bg:#eef0f3;--err:#b42318;--info-bg:#eef4fb;--info-line:#c9dbf0;--shadow:0 1px 2px rgba(13,27,42,.05),0 4px 16px rgba(13,27,42,.06);--focus:#e0a400;--sos-bg:#b42318;--sos-ink:#fff;
   font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
-:root[data-theme=dark]{--bg:#0a111c;--surface:#111b2a;--surface-2:#16233a;--ink:#e8eef6;--muted:#a7b4c6;--line:#24344d;--brand:#5fd0c6;--brand-2:#7fdcd3;--brand-soft:#123236;--on-brand:#062221;--navy:#07101c;--held:#ffc46b;--held-bg:#3a2a0c;--ok:#6fe0a8;--ok-bg:#0f3324;--end:#b3bcc9;--end-bg:#1c2738;--err:#ff8a80;--info-bg:#13233a;--info-line:#2a4466;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}
+:root[data-theme=dark]{--sos-bg:#ffb4ab;--sos-ink:#410002;--bg:#0a111c;--surface:#111b2a;--surface-2:#16233a;--ink:#e8eef6;--muted:#a7b4c6;--line:#24344d;--brand:#5fd0c6;--brand-2:#7fdcd3;--brand-soft:#123236;--on-brand:#062221;--navy:#07101c;--held:#ffc46b;--held-bg:#3a2a0c;--ok:#6fe0a8;--ok-bg:#0f3324;--end:#b3bcc9;--end-bg:#1c2738;--err:#ff8a80;--info-bg:#13233a;--info-line:#2a4466;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;background:var(--bg)}
 h1,h2,h3,h4{letter-spacing:-.01em;line-height:1.25}
 a{color:var(--brand)}
@@ -16,6 +16,18 @@ header .bar{max-width:1160px;margin:auto;padding:12px 24px;display:flex;align-it
 header h1{margin:0;font-size:19px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
 header .tagline{margin:0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav{display:flex;align-items:center;gap:4px}
+header .bar{position:relative}
+/* Emergency panel (Phase 0, SERVICE_PROTOCOLS.md §3.1): static, no data, works before sign-in and before the runtime loads */
+.sos>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--sos-bg);color:var(--sos-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;min-height:40px;white-space:nowrap}
+.sos>summary::-webkit-details-marker{display:none}
+.sos>summary svg{width:16px;height:16px}
+.sos-panel{position:absolute;right:24px;top:calc(100% + 6px);width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 32px rgba(13,27,42,.18);padding:16px;z-index:30}
+.sos-panel h2{margin:0 0 4px;font-size:17px}
+.sos-panel .call{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;padding:12px 14px;border-radius:10px;background:var(--sos-bg);color:var(--sos-ink);text-decoration:none;font-weight:700;font-size:15px}
+.sos-panel .call b{font-size:22px;margin-right:8px}
+.sos-panel .sub{margin:4px 2px 0;font-size:13px;color:var(--muted)}
+.sos-panel .note{margin:12px 0 0;font-size:13px;line-height:1.45}
+.sos-panel .src{margin:8px 0 0;font-size:12px;color:var(--muted)}
 button.navlink,button.ghost{background:transparent;color:var(--muted);border:0;font-weight:600;padding:8px 12px;border-radius:8px}
 button.navlink:hover,button.ghost:hover{background:var(--surface-2);color:var(--ink)}
 button.icon{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px;border-radius:10px;line-height:0}
@@ -213,6 +225,13 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 .tabbar{display:none}
 @media(max-width:760px){
   header .bar{padding:10px 16px}
+  .sos-panel{right:16px}
+  /* Fit 375 px whatever the fonts (CI's are wider): the bar may shrink the title, never push past the screen (DA-115) */
+  header .bar{gap:8px}
+  .brand>div{min-width:0}
+  header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav{flex-shrink:0;gap:2px}
+  .sos>summary{padding:8px;font-size:13px;gap:4px}
   header .tagline,.nav .navlink{display:none}
   #home-open{font-size:13px;white-space:nowrap;padding:6px 8px}
   main{padding:16px 16px 96px}
@@ -235,6 +254,16 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
 <div><h1>TrenovaHealth</h1><p class="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
 <nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find care</button><button id="nav-bookings" class="navlink" hidden>Bookings</button><button id="home-open" class="ghost" hidden>About TrenovaHealth</button>
+<details id="emergency" class="sos" data-no-boot><summary id="emergency-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Emergency</summary>
+<div class="sos-panel" role="region" aria-labelledby="sos-h">
+<h2 id="sos-h">In an emergency, call now</h2>
+<a class="call" id="call-911" href="tel:911"><span><b>911</b>National emergency hotline</span><span aria-hidden="true">Call</span></a>
+<p class="sub">Police, fire and medical emergencies, nationwide.</p>
+<a class="call" id="call-143" href="tel:143"><span><b>143</b>Philippine Red Cross</span><span aria-hidden="true">Call</span></a>
+<p class="sub">Ambulance and emergency help. Ask about any fee when you call.</p>
+<p class="note">TrenovaHealth does not send ambulances and cannot receive emergency calls or messages. Nothing on this panel is sent anywhere. Your city's rescue hotline will be listed here only after it has been checked against the city's own published number.</p>
+<p class="src">Sources: DILG Unified 911; Philippine Red Cross. Listed 25 Dec 2026, to be re-checked by a person before any real launch.</p>
+</div></details>
 <button id="theme" class="icon" aria-label="Switch to dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
 </div></header><main>
 <section id="home" aria-label="About TrenovaHealth">
@@ -929,6 +958,8 @@ function setTheme(t){
 }
 (()=>{let t=null;try{t=store&&store.getItem('th-theme')}catch(e){}
   if(!t)t=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';setTheme(t)})();
+// Emergency panel: Escape closes it and returns focus to its button. It sends nothing (SERVICE_PROTOCOLS.md §3.1).
+$('emergency').onkeydown=e=>{if(e.key==='Escape'&&$('emergency').open){$('emergency').open=false;$('emergency-open').focus&&$('emergency-open').focus()}};
 $('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data-theme')==='dark'?'light':'dark';setTheme(t);try{store&&store.setItem('th-theme',t)}catch(e){}};
 
 async function start(){
