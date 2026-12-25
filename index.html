@@ -141,7 +141,7 @@ summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
 .avail.unconfirmed{background:var(--held-bg);color:var(--held)}
 /* Front page */
 #home{margin:-24px -24px 0;padding:0}
-.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 400px at 80% -10%,rgba(95,208,198,.28),transparent),linear-gradient(135deg,#0b2540 0%,#0a3d4f 55%,#0a5c66 100%);color:#fff;padding:64px max(24px,calc((100% - 1064px)/2)) 72px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
+.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 400px at 80% -10%,rgba(95,208,198,.28),transparent),linear-gradient(135deg,#0b2540 0%,#0a3d4f 55%,#0a5c66 100%);color:#fff;padding:64px max(24px,calc((100% - 1112px)/2)) 72px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0;color:#bfe9e4;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12.5px}
 .eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:#5fd0c6;box-shadow:0 0 0 4px rgba(95,208,198,.25)}
 .hero-h{font-size:clamp(32px,4.6vw,52px);line-height:1.06;margin:14px 0 16px;letter-spacing:-.035em;font-weight:800}
@@ -153,33 +153,31 @@ summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
 .hero #try-patient:hover{background:#e6f6f4}
 .hero #try-how{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
 .hero #try-how:hover{background:rgba(255,255,255,.1)}
-.assure{display:flex;flex-wrap:wrap;gap:8px 22px;margin:28px 0 0;padding:0;list-style:none;color:#cfe3e8;font-size:14px}
+.assure{display:grid;gap:10px;margin:28px 0 0;padding:0;list-style:none;color:#cfe3e8;font-size:14px}
 .assure li{display:flex;align-items:center;gap:8px}
 .assure svg{width:16px;height:16px;color:#5fd0c6}
 /* Product preview (sample data, not a screenshot of real people) */
 .preview-ui{position:relative;justify-self:center;width:min(440px,100%)}
 .pv{background:#fff;color:#0d1b2a;border-radius:18px;box-shadow:0 24px 60px rgba(3,15,30,.45);padding:18px}
 .pv+.pv{margin-top:14px}
-.pv-main{position:relative;z-index:1;transform:rotate(-1.2deg)}
-.pv-side{position:relative;z-index:1}
-.pv-side{margin-left:44px;transform:rotate(1deg);animation:rise 6s ease-in-out infinite alternate}
+.pv-main,.pv-side{position:relative;z-index:1}   /* straight and on one left edge (owner, 25 Dec: alignment) */
 .pv .row{display:flex;align-items:center;gap:12px}
 .pv .who{flex:1}
 .pv .who b{display:block;font-size:15px}
 .pv .who span{font-size:13px;color:#4f5e70}
-.pv .pill{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#e4f5ec;color:#0d6b43}
-.pv .when{display:flex;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid #e1e7ef;font-size:13.5px;color:#4f5e70}
+.pv .pill{align-self:flex-start;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#e4f5ec;color:#0d6b43}
+.pv .when{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;padding-top:14px;border-top:1px solid #e1e7ef;font-size:13.5px;color:#4f5e70}
 .pv .when b{color:#0d1b2a}
 .pv h5{margin:0 0 10px;font-size:13px;color:#4f5e70;text-transform:uppercase;letter-spacing:.06em}
 .pv .times{display:flex;flex-wrap:wrap;gap:8px}
 .pv .times span{padding:7px 12px;border:1px solid #e1e7ef;border-radius:10px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
 .pv .times span.on{background:#0a5c66;border-color:#0a5c66;color:#fff}
 .pv .av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#0a5c66,#0b2540);color:#fff;font-weight:700}
-.pulse{z-index:2;position:absolute;right:-6px;top:-10px;display:flex;align-items:center;gap:8px;background:#fff;color:#0d1b2a;padding:8px 12px;border-radius:999px;font-size:12.5px;font-weight:700;box-shadow:0 10px 30px rgba(3,15,30,.35)}
-.pulse i{width:8px;height:8px;border-radius:50%;background:#12a15b;box-shadow:0 0 0 0 rgba(18,161,91,.6);animation:ping 1.8s infinite}
+.pv .pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pv .pill i{width:8px;height:8px;border-radius:50%;background:#12a15b;box-shadow:0 0 0 0 rgba(18,161,91,.6);animation:ping 1.8s infinite}
+@media (prefers-reduced-motion:reduce){.pv .pill i{animation:none}}
 @keyframes ping{70%{box-shadow:0 0 0 10px rgba(18,161,91,0)}100%{box-shadow:0 0 0 0 rgba(18,161,91,0)}}
-@keyframes rise{to{transform:rotate(1deg) translateY(-8px)}}
-.band{max-width:1112px;margin:0 auto;padding:0 24px}
+.band{max-width:1160px;margin:0 auto;padding:0 24px}   /* one left edge with the header and the app */
 .home-sec{padding:56px 0 8px}
 .home-h{margin:0 0 6px;font-size:clamp(24px,3vw,32px);font-weight:800;letter-spacing:-.025em}
 .home-sub{margin:0 0 22px;color:var(--muted);font-size:16px;max-width:640px}
@@ -219,8 +217,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
   #home-open{font-size:13px;white-space:nowrap;padding:6px 8px}
   main{padding:16px 16px 96px}
   #home{margin:-16px -16px 0}
-  .hero{grid-template-columns:1fr;padding:36px 20px 44px;gap:32px}
-  .pv-side{margin-left:20px}
+  .hero{grid-template-columns:1fr;padding:36px 16px 44px;gap:32px}
   .band{padding:0 16px}
   .home-sec{padding:40px 0 4px}
   .item{flex-direction:column;align-items:stretch}
@@ -252,8 +249,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No paid rankings</li>
 </ul></div>
 <figure class="preview-ui" aria-label="Preview of the patient view, with sample data" role="img">
-<div class="pulse" aria-hidden="true"><i></i>Hospital confirmed</div>
-<div class="pv pv-main" aria-hidden="true"><div class="row"><div class="av">DA</div><div class="who"><b>Dr. Demo A</b><span>Cardiology · Demo North Medical Center</span></div><span class="pill">Confirmed</span></div>
+<div class="pv pv-main" aria-hidden="true"><div class="row"><div class="av">DA</div><div class="who"><b>Dr. Demo A</b><span>Cardiology · Demo North Medical Center</span></div><span class="pill"><i></i>Confirmed</span></div>
 <div class="when"><span>Date <b>Tomorrow</b></span><span>Time <b>09:00</b></span><span>Fee <b>₱950</b></span></div></div>
 <div class="pv pv-side" aria-hidden="true"><h5>Open times · Pediatrics</h5><div class="times"><span>09:00</span><span class="on">10:30</span><span>14:00</span><span>15:30</span></div></div>
 </figure></div>
