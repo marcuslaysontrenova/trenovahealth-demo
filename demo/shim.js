@@ -6,7 +6,11 @@
    the visitor is looking, not only in the banner below the front page. */
 (function () {
   const realFetch = window.fetch.bind(window);
-  const manifest = realFetch('demo/manifest.json').then(r => r.json());
+  // The site root, fixed now: changing door (history.pushState to portal/) moves the page's address, and a relative
+  // URL resolved later would point under portal/ (Codex, #95). Every file below is resolved against this.
+  const ROOT = new URL('.', document.baseURI).href;
+  const at = rel => new URL(rel, ROOT).href;
+  const manifest = realFetch(at('demo/manifest.json')).then(r => r.json());
   let booting = null, ready = false, waiting = false, text = 'Loading…';
   const status = t => {
     text = t;
@@ -24,17 +28,17 @@
       booting = (async () => {
         const m = await manifest;
         status('Starting TrenovaHealth (1 of 3: runtime, about ' + m.download_mb + ' MB on first use)…');
-        await script('pyodide/pyodide.js');
-        const py = await loadPyodide({ indexURL: 'pyodide/' });
+        await script(at('pyodide/pyodide.js'));
+        const py = await loadPyodide({ indexURL: at('pyodide/') });
         status('Starting TrenovaHealth (2 of 3: packages)…');
         await py.loadPackage(m.pyodide_packages);
-        await py.loadPackage(m.wheels.map(w => new URL('wheels/' + w, document.baseURI).href));
+        await py.loadPackage(m.wheels.map(w => at('wheels/' + w)));
         status('Starting TrenovaHealth (3 of 3: app)…');
         py.FS.mkdirTree('/home/pyodide/app');
         for (const f of m.app_files) {
-          py.FS.writeFile('/home/pyodide/app/' + f, await (await realFetch('app/' + f)).text());
+          py.FS.writeFile('/home/pyodide/app/' + f, await (await realFetch(at('app/' + f))).text());
         }
-        py.runPython(await (await realFetch('demo/asgi_bridge.py')).text());
+        py.runPython(await (await realFetch(at('demo/asgi_bridge.py'))).text());
         ready = true; waiting = false;
         status('Ready · build ' + m.build + ' · sample data resets when you reload');
         return py.globals.get('handle');

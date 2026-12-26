@@ -33,7 +33,7 @@ button.navlink:hover,button.ghost:hover{background:var(--surface-2);color:var(--
 button.icon{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px;border-radius:10px;line-height:0}
 button.icon svg{width:18px;height:18px}
 main{padding:24px 24px 40px}
-main>*:not(#home){max-width:1112px;margin-left:auto;margin-right:auto}
+main>*:not(#home):not(#portal-home){max-width:1112px;margin-left:auto;margin-right:auto}
 section,#home,#persona,#workspace>section{scroll-margin-top:76px}
 /* Controls */
 input,select,button,textarea{font:inherit}
@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
 .avail.unavailable{background:var(--end-bg);color:var(--end)}
 .avail.unconfirmed{background:var(--held-bg);color:var(--held)}
 /* Front page */
-#home{margin:-24px -24px 0;padding:0}
+#home,#portal-home{margin:-24px -24px 0;padding:0}
 .hero{position:relative;overflow:hidden;background:radial-gradient(1200px 400px at 80% -10%,rgba(95,208,198,.28),transparent),linear-gradient(135deg,#0b2540 0%,#0a3d4f 55%,#0a5c66 100%);color:#fff;padding:64px max(24px,calc((100% - 1112px)/2)) 72px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0;color:#bfe9e4;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12.5px}
 .eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:#5fd0c6;box-shadow:0 0 0 4px rgba(95,208,198,.25)}
@@ -165,6 +165,13 @@ summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
 .hero #try-patient:hover{background:#e6f6f4}
 .hero #try-how{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
 .hero #try-how:hover{background:rgba(255,255,255,.1)}
+.hero #try-staff{background:#fff;color:#0b2540;border-color:#fff}
+.hero #try-staff:hover{background:#e6f6f4}
+.hero #try-admin{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
+.hero #try-admin:hover{background:rgba(255,255,255,.1)}
+.portal-hero{grid-template-columns:1fr}
+.portal-note{color:#cfe3e8;font-size:14px;margin:22px 0 6px;max-width:620px}
+.hero #to-patient{color:#bfe9e4;border-color:transparent;background:transparent;padding-left:0}
 .assure{display:grid;gap:10px;margin:28px 0 0;padding:0;list-style:none;color:#cfe3e8;font-size:14px}
 .assure li{display:flex;align-items:center;gap:8px}
 .assure svg{width:16px;height:16px;color:#5fd0c6}
@@ -235,7 +242,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
   header .tagline,.nav .navlink{display:none}
   #home-open{font-size:13px;white-space:nowrap;padding:6px 8px}
   main{padding:16px 16px 96px}
-  #home{margin:-16px -16px 0}
+  #home,#portal-home{margin:-16px -16px 0}
   .hero{grid-template-columns:1fr;padding:36px 16px 44px;gap:32px}
   .band{padding:0 16px}
   .home-sec{padding:40px 0 4px}
@@ -252,7 +259,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 .preview{margin:14px 0 4px;color:#526971;font-size:13px;text-align:center}#demo-progress{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#0b2540;color:#fff;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(3,15,30,.35);text-align:center}#demo-progress[hidden]{display:none}</style>
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
-<div><h1>TrenovaHealth</h1><p class="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
+<div><h1>TrenovaHealth</h1><p class="tagline" id="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
 <nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find care</button><button id="nav-bookings" class="navlink" hidden>Bookings</button><button id="home-open" class="ghost" hidden>About TrenovaHealth</button>
 <details id="emergency" class="sos" data-no-boot><summary id="emergency-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Emergency</summary>
 <div class="sos-panel" role="region" aria-labelledby="sos-h">
@@ -296,11 +303,10 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <li><b>2</b><h3>Hold a time</h3><p>Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.</p></li>
 <li><b>3</b><h3>The hospital confirms</h3><p>The hospital's scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.</p></li>
 </ol></div>
-<div class="home-sec"><h2 class="home-h">Built for patients and hospitals</h2><p class="home-sub">One platform for many hospitals. Each hospital runs its own schedule and roster, and sees only its own data.</p>
+<div class="home-sec"><h2 class="home-h">Built for patients, kept up to date by hospitals</h2><p class="home-sub">Every doctor, profile, fee and open time you see is entered by the hospital's own team in the hospital portal. Each hospital sees only its own data.</p>
 <div class="roles">
-<div class="role feature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Open the patient view</button></div>
-<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Hospital scheduling staff</h3><p>Confirm holds, publish times and run reminders. Staff never see what a patient is being seen for.</p><button id="try-staff" class="secondary">Open the staff view</button></div>
-<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2"/><circle cx="12" cy="9" r="3"/><path d="M20 21v-1.5a3 3 0 0 0-2.5-3M4 21v-1.5a3 3 0 0 1 2.5-3M17 5.5a3 3 0 0 1 0 5.8M7 5.5a3 3 0 0 0 0 5.8"/></svg><h3>Hospital admins</h3><p>Keep the hospital's doctor roster. Admins have no access to bookings.</p><button id="try-admin" class="secondary">Open the admin view</button></div>
+<div class="role feature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Find a doctor</button></div>
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>For hospitals</h3><p>Hospital admins keep the doctor list and profiles. Scheduling staff or a doctor's secretary publish times and confirm holds.</p><button id="open-portal" class="secondary">Go to the hospital portal</button></div>
 </div></div>
 <div class="home-sec"><ul class="trust" aria-label="Our commitments">
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Private by design</b><span>Staff confirm bookings without seeing who the patient is; admins see no bookings.</span></div></li>
@@ -310,8 +316,22 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 </div>
 </section>
 
+<section id="portal-home" aria-labelledby="portal-h" hidden>
+<div class="hero portal-hero"><div class="hero-text">
+<p class="eyebrow">TrenovaHealth for hospitals</p>
+<h2 class="hero-h" id="portal-h">Your listing, <em>kept by your team.</em></h2>
+<p class="hero-p">Patients see only what your hospital publishes here. Hospital admins keep the doctor list and profiles. Scheduling staff, or a doctor's secretary, publish appointment times and confirm patients' holds, without seeing what a patient is being seen for.</p>
+<div class="hero-ops"><button id="try-staff">Sign in as scheduling staff</button><button id="try-admin" class="secondary">Sign in as hospital admin</button></div>
+<p class="portal-note">Hospital accounts are created by each hospital. There is no public sign-up. This preview uses sample accounts for Demo North Medical Center.</p>
+<p><button id="to-patient" class="ghost">← Back to the patient site</button></p>
+</div></div>
+<div class="band"><div class="home-sec"><div class="roles">
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Scheduling staff or doctor's secretary</h3><p>Publish and verify appointment times, confirm holds and run reminders. You see the time and the doctor, never who the patient is.</p></div>
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2"/><circle cx="12" cy="9" r="3"/><path d="M20 21v-1.5a3 3 0 0 0-2.5-3M4 21v-1.5a3 3 0 0 1 2.5-3M17 5.5a3 3 0 0 1 0 5.8M7 5.5a3 3 0 0 0 0 5.8"/></svg><h3>Hospital admin</h3><p>Add doctors, keep their profiles, languages and clinic hours current, and take a doctor off the listing. Admins have no access to bookings.</p></div>
+</div></div></div>
+</section>
 <p class="preview" id="demo-banner"><strong>MVP preview</strong> with sample hospitals and doctors: no real bookings or payments, and nothing leaves your browser. For urgent medical needs, seek emergency care. <span id="demo-status" role="status">Loading…</span></p>
-<div class="account"><div class="toolbar"><label>Sign in as<select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p></div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
@@ -347,7 +367,32 @@ let expiryCheck=new Set();         // holds whose countdown ended: the next rend
 const role=p=>p.split('-')[0];
 const tenant=p=>p.split('-')[1];
 /* ---- Identity (contract §2, #59; A13): the session cookie is the only identity the page sends ---- */
-let homeOpen=false;    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
+// Two front doors (owner, 25 Dec; DA-107). Patients use the patient site. Hospital admins and scheduling staff (or a
+// doctor's secretary) keep the listing inside the hospital portal at .../portal/. The server enforces every role
+// either way; this decides which door the page shows. Signed in, the door follows the role; signed out, the address.
+// Door from the address. An explicit index.html is optional on both doors (Codex, #95): /x/, /x/index.html,
+// /x/portal, /x/portal/ and /x/portal/index.html are all recognised, and links are built from the site root.
+const PORTAL_RE=/\/portal(\/(index\.html)?)?$/;
+function surfaceOf(path){return PORTAL_RE.test(path||'')?'portal':'patient'}
+function siteRoot(path){let p=(path||'/').replace(/\/index\.html$/,'/').replace(PORTAL_RE,'/');return p.endsWith('/')?p:p+'/'}
+function urlFor(path,s){const r=siteRoot(path);return s==='portal'?r+'portal/':r}
+const loc=typeof location!=='undefined'?location:null;
+let surface=surfaceOf(loc&&loc.pathname);
+const surfaceFor=role=>role==='staff'||role==='admin'?'portal':'patient';
+function surfaceUrl(s){return urlFor(loc.pathname,s)}
+function setSurface(s,push){
+  if(s!==surface&&push&&loc&&typeof history!=='undefined'&&history.pushState){
+    const u=surfaceUrl(s);if(u!==loc.pathname)history.pushState({surface:s},'',u);
+  }
+  surface=s;const portal=s==='portal';
+  $('og-patient').hidden=portal;$('og-hospital').hidden=!portal;   // each door lists only its own accounts
+  $('persona-l').textContent=portal?'Hospital account':'Sign in as';
+  $('tagline').textContent=portal?'Hospital portal: your doctors, profiles and appointment times':'Find participating hospitals, doctors and open appointment times';
+  $('home-open').textContent=portal?'Portal home':'About TrenovaHealth';
+  if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'staff-north':'patient-a';
+}
+let homeOpen=false;
+let pendingSignIn=null;   // {seq, persona} while a sign-in is in flight (Codex, #95: a door change must cancel it)    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
 let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
 let signinSeq=0, signinChain=Promise.resolve();
@@ -380,7 +425,9 @@ function clearWorkspace(text){
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
 function showWho(){
-  $('home').hidden=!!session&&!homeOpen;$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
+  if(session)setSurface(surfaceFor(session.role),true);
+  const front=!session||homeOpen;
+  $('home').hidden=!(front&&surface==='patient');$('portal-home').hidden=!(front&&surface==='portal');$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
   const r=session?session.role:null;
   $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':'My bookings';
@@ -397,12 +444,13 @@ function signedOut(text){
 function signIn(persona){
   // Sign-ins run one at a time, and only the latest one asked for is sent, so the cookie always
   // belongs to the persona last chosen (a slow earlier sign-in can never win the race).
-  const seq=++signinSeq;homeOpen=false;
+  const seq=++signinSeq;homeOpen=false;pendingSignIn={seq,persona};
   ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
   const passcode=authMode==='hosted'?$('passcode').value:undefined;
   signinChain=signinChain.then(async()=>{
     if(seq!==signinSeq)return;
     const {ok,v}=await call('/session','POST',passcode===undefined?{persona}:{persona,passcode});
+    if(pendingSignIn&&pendingSignIn.seq===seq)pendingSignIn=null;
     if(seq!==signinSeq)return;
     $('passcode').value='';
     if(!ok){signedOut(typeof v.detail==='string'?v.detail:'Sign-in failed.');return}
@@ -414,7 +462,7 @@ function signIn(persona){
 function signOut(){
   // Same ordered lifecycle as sign-in: the old workspace is gone at once, and a later sign-in waits
   // for this DELETE, so a slow sign-out can never undo it.
-  const seq=++signinSeq;
+  const seq=++signinSeq;pendingSignIn=null;   // a sign-in still in flight is cancelled by this one
   signedOut('Signing out…');$('msg').className='';
   signinChain=signinChain.then(async()=>{
     const {ok}=await call('/session','DELETE');
@@ -938,12 +986,33 @@ function tryAs(persona,specialty,target){
 $('try-patient').onclick=$('try-patient-2').onclick=()=>tryAs('patient-a',undefined,'workspace');
 $('try-staff').onclick=()=>tryAs('staff-north',undefined,'workspace');
 $('try-admin').onclick=()=>tryAs('admin-north',undefined,'workspace');
+// Changing door with the other door's account signed in signs it out: a hospital account never browses the patient
+// site signed in, and a patient never reaches the portal signed in.
+// The account this tab has, or is signing in as: a sign-in still in flight counts (Codex, #95), so its late reply
+// can never pull the visitor back through the door they just left.
+function leaveDoorFor(s){
+  const role=session?session.role:pendingSignIn?String(pendingSignIn.persona).split('-')[0]:null;
+  if(role&&surfaceFor(role)!==s){focus=null;signOut()}
+}
+let doorMoves=0;   // counts explicit door changes, so a session restored afterwards for the other door is dropped
+function goSurface(s){
+  ++doorMoves;leaveDoorFor(s);
+  homeOpen=false;setSurface(s,true);showWho();toApp(s==='portal'?'portal-home':'home');
+}
+$('open-portal').onclick=()=>goSurface('portal');
+$('to-patient').onclick=()=>goSurface('patient');
+if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('popstate',()=>{
+  const s=surfaceOf(location.pathname);
+  ++doorMoves;leaveDoorFor(s);
+  setSurface(s,false);showWho();
+});
+setSurface(surface,false);
 $('try-how').onclick=()=>toApp('how-h');
 $('spec-cardiology').onclick=()=>tryAs('patient-a','Cardiology','directory-section');
 $('spec-pediatrics').onclick=()=>tryAs('patient-a','Pediatrics','directory-section');
 $('spec-internal-medicine').onclick=()=>tryAs('patient-a','Internal Medicine','directory-section');
 $('spec-all').onclick=()=>tryAs('patient-a','','directory-section');
-$('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp('home')};
+$('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp(surface==='portal'?'portal-home':'home')};
 const leaveHome=()=>{if(homeOpen){homeOpen=false;showWho()}};
 $('nav-find').onclick=$('tab-find').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'directory-section':'directory-section')};
 $('nav-bookings').onclick=$('tab-bookings').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'roster-section':'bookings-section')};
@@ -964,12 +1033,16 @@ $('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data
 
 async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
+  const moves=doorMoves; // and so does a door change (Codex, #95)
   showWho();clearWorkspace('Loading…');
   try{const h=await call('/health');if(h.ok&&h.v.auth_mode)authMode=h.v.auth_mode}catch(e){}
   $('passcode-wrap').hidden=authMode!=='hosted';
   if(seq!==signinSeq)return;
   const s=await call('/session').catch(()=>({ok:false,v:{}}));
   if(seq!==signinSeq)return;
+  // The visitor changed door while the session was being restored: a session for the other door is ended, never
+  // restored, so its late reply cannot pull them back through the door they left (Codex, #95).
+  if(s.ok&&doorMoves!==moves&&surfaceFor(s.v.role)!==surface){focus=null;return signOut()}
   if(s.ok){session=s.v;$('persona').value=s.v.persona;showWho();return refresh()}
   if(authMode==='local'){message('');return}   // public demo: start on the front page
   signedOut('Sign in required. Enter the demo passcode and choose Sign in.');$('msg').className='';

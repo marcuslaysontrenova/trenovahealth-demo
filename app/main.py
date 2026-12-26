@@ -381,6 +381,10 @@ async def local_only(request: Request, call_next):
     return response
 @app.get("/",response_class=HTMLResponse)
 def home(): return Path(__file__).with_name("index.html").read_text()
+# §3: the hospital portal is the same page opened at the hospital door (DA-107). It holds no data; every API call
+# it makes is checked by role on the server exactly as from the patient site.
+@app.get("/portal/",response_class=HTMLResponse)   # "/portal" redirects here (redirect_slashes)
+def portal(): return home()
 @app.get("/health")
 def health():
     init()
