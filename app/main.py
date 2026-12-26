@@ -273,6 +273,11 @@ def time_label(d):
     """Contract §9.5: a published slot's label is starts_at in Asia/Manila, e.g. 'Sun 28 Dec 09:00'."""
     if d["starts_at"] is None: return d["start_label"]
     return datetime.fromtimestamp(d["starts_at"],MANILA).strftime("%a %d %b %H:%M")
+# One rule for "this booking still occupies someone" (Codex, RC-2 #83 and RC-5 #99): a hold, or a confirmed appointment
+# whose time has not passed (or is not published). Used by the patient's booking cap and the roster guard alike.
+# Needs `b` (bookings) and `s` (its slot) in the query, and one parameter: now.
+STILL_ACTIVE_SQL=("(b.state='held' OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL "
+                  "OR COALESCE(b.appt_starts_at,s.starts_at)>?)))")
 def is_past(d,now=None): return d["starts_at"] is not None and d["starts_at"]<=(now or time.time())
 def time_open(d,now=None):
     """The one availability rule for a slot's time (contract §9): published and still in the future. Every place that
@@ -520,8 +525,7 @@ def hold(body:Hold,id=Depends(identity)):
         # Counted under BEGIN IMMEDIATE after expire(), so concurrent holds by one patient serialize
         # here and expired holds do not count against the limit. A confirmed appointment whose time has
         # passed no longer counts (Codex, RC-2 review #83); it stays in history unchanged.
-        active=c.execute("SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.patient_id=? "
-                         "AND (b.state='held' OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL OR COALESCE(b.appt_starts_at,s.starts_at)>?)))",
+        active=c.execute("SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.patient_id=? AND "+STILL_ACTIVE_SQL,
                          (actor,time.time())).fetchone()[0]
         if active>=MAX_ACTIVE_PER_PATIENT: fail(409,"Active booking limit reached")
         bid=str(uuid.uuid4())
@@ -735,8 +739,10 @@ def roster_row(c,tenant,pid):
     return {"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),"updated_epoch":r["updated"],
             "slots_total":slots_total,"upcoming_bookings":active_bookings(c,tenant,pid),**profile_of(r)}
 def active_bookings(c,tenant,pid):
-    return c.execute("""SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id
-                        WHERE s.hospital_id=? AND s.physician_id=? AND b.state IN ('held','confirmed')""",(tenant,pid)).fetchone()[0]
+    """Holds and upcoming confirmed appointments for this doctor. An attended (past) appointment no longer blocks the
+    roster (Codex, RC-5 #99); it stays in history unchanged."""
+    return c.execute("SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id "
+                     "WHERE s.hospital_id=? AND s.physician_id=? AND "+STILL_ACTIVE_SQL,(tenant,pid,time.time())).fetchone()[0]
 def duplicate(c,tenant,name,spec,exclude=None):
     for r in c.execute("""SELECT a.physician_id,p.name FROM affiliations a JOIN physicians p ON p.id=a.physician_id
                           WHERE a.hospital_id=? AND a.active=1 AND a.specialty=?""",(tenant,spec)):
