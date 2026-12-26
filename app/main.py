@@ -192,10 +192,10 @@ def simulate_message(c,recipient,kind,key,body,booking=None,entry=None,slot=None
 def holdable(c,slot,now=None):
     """A slot a patient could hold right now: published, in the future, fresh, active doctor, not taken."""
     now=now or time.time()
-    if slot["starts_at"] is None or slot["starts_at"]<=now or now-slot["updated"]>STALE_AFTER: return False
+    if not time_open(slot,now) or not is_fresh(slot,now): return False
     a=c.execute("SELECT active FROM affiliations WHERE hospital_id=? AND physician_id=?",(slot["hospital_id"],slot["physician_id"])).fetchone()
     if a is not None and not a["active"]: return False
-    return not c.execute("SELECT 1 FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot["id"],)).fetchone()
+    return not slot_taken(c,slot["id"])
 def time_opened(c,slot_id):
     """§12.6: a slot became holdable, so every waiting patient for that doctor here gets one offer per occurrence.
 
@@ -276,19 +276,36 @@ def time_label(d):
 # One rule for "this booking still occupies someone" (Codex, RC-2 #83 and RC-5 #99): a hold, or a confirmed appointment
 # whose time has not passed (or is not published). Used by the patient's booking cap and the roster guard alike.
 # Needs `b` (bookings) and `s` (its slot) in the query, and one parameter: now.
+def time_passed(epoch,now=None):
+    """The one "has this time passed" rule: a time at or before now has passed (DA-120, Codex on #102)."""
+    return epoch<=(now if now is not None else time.time())
+def upcoming_sql(col):
+    """The SQL mirror of `not time_passed`: one parameter, now. Kept next to it so the boundary cannot drift."""
+    return f"({col}>?)"
 STILL_ACTIVE_SQL=("(b.state='held' OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL "
-                  "OR COALESCE(b.appt_starts_at,s.starts_at)>?)))")
-def is_past(d,now=None): return d["starts_at"] is not None and d["starts_at"]<=(now or time.time())
+                  "OR "+upcoming_sql("COALESCE(b.appt_starts_at,s.starts_at)")+")))")
+def is_past(d,now=None): return d["starts_at"] is not None and time_passed(d["starts_at"],now)
 def time_open(d,now=None):
     """The one availability rule for a slot's time (contract §9): published and still in the future. Every place that
     shows or counts availability uses this, so none can disagree with hold and reschedule (Codex, RC-4 #90 and #94)."""
     return d["starts_at"] is not None and not is_past(d,now)
+# The one hold-expiry rule: a hold whose expiry is at or before now has expired; the reaper uses the SQL mirror.
+EXPIRED_HOLD_SQL="state='held' AND expires<=?"
+def hold_expired(b,now=None): return b["expires"]<=(now if now is not None else time.time())
+def is_fresh(d,now=None):
+    """The one freshness rule (contract §9): staff verified this schedule within STALE_AFTER. A stale slot is shown as
+    unconfirmed and cannot be held, moved into or confirmed (DA-118: one rule, one function)."""
+    return (now or time.time())-d["updated"]<=STALE_AFTER
+def slot_taken(c,slot_id):
+    """The one occupancy rule: the slot's live booking (held or confirmed), or None. Unlike STILL_ACTIVE_SQL, a past
+    confirmed booking still occupies its slot, because an attended slot must not be edited, withdrawn or re-offered."""
+    return c.execute("SELECT state FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone()
 def require_published(s):
     """Contract §9: NULL starts_at means the time is not published. Such a slot is never bookable: a database made
     before the starts_at migration keeps NULL until staff set a time (Codex, RC-4 review #90). Same rule as holdable()."""
     if s["starts_at"] is None: fail(409,"Slot time is not published")
 def expire(c):
-    rows=c.execute("SELECT id,slot_id FROM bookings WHERE state='held' AND expires<=?",(time.time(),)).fetchall()
+    rows=c.execute("SELECT id,slot_id FROM bookings WHERE "+EXPIRED_HOLD_SQL,(time.time(),)).fetchall()
     for r in rows:
         c.execute("UPDATE bookings SET state='expired' WHERE id=?",(r['id'],)); audit(c,"system","hold_expired",r['id'])
         time_opened(c,r["slot_id"])   # §12.6
@@ -405,8 +422,8 @@ def slots(specialty:str="",city:str="",id=Depends(identity)):
           AND lower(dspec) LIKE ? AND lower(city) LIKE ? ORDER BY fee,id""",("%"+specialty.lower()+"%","%"+city.lower()+"%")).fetchall()
         result=[]
         for r in rows:
-            d=dict(r); d["free"]=not c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone()
-            status="unconfirmed" if time.time()-d['updated']>STALE_AFTER else ("available" if d['free'] and time_open(d) else "unavailable")
+            d=dict(r); d["free"]=not slot_taken(c,d["id"])
+            status="unconfirmed" if not is_fresh(d) else ("available" if d['free'] and time_open(d) else "unavailable")
             result.append({"id":d["id"],"hospital":d["hospital_name"],"hospital_id":d["hospital_id"],"city":d["city"],"physician":d["dname"],"specialty":d["dspec"],"time_label":time_label(d),"starts_at":iso_utc(d["starts_at"]),"fee_php":d["fee"],"coverage":"unknown","availability":status,"updated_epoch":d["updated"],"reason":"Matches selected specialty/location; order by synthetic fee"})
         return result
 # ---- Directory (contract §7). Verified facts only: every value is derived from stored records.
@@ -420,8 +437,8 @@ def directory_slots(c):
     out=[]
     for r in rows:
         d=dict(r); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
-        d["taken"]=bool(c.execute("SELECT 1 FROM bookings b WHERE b.slot_id=? AND b.state IN ('held','confirmed')",(d["id"],)).fetchone())
-        d["fresh"]=now-d["updated"]<=STALE_AFTER; d["available"]=d["fresh"] and not d["taken"] and time_open(d,now)
+        d["taken"]=bool(slot_taken(c,d["id"]))
+        d["fresh"]=is_fresh(d,now); d["available"]=d["fresh"] and not d["taken"] and time_open(d,now)
         out.append(d)
     return out
 def contains(value,needle): return needle.lower() in (value or "").lower()
@@ -518,7 +535,7 @@ def hold(body:Hold,id=Depends(identity)):
         s=c.execute("SELECT * FROM slots WHERE id=?",(body.slot_id,)).fetchone()
         if not s: fail(404,"Slot not found")
         doctor_taking_bookings(c,s)
-        if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        if not is_fresh(s): fail(409,"Schedule requires provider verification")
         require_published(s)
         if is_past(s): fail(409,"Slot time has passed")
         check_hold_fairness(c,actor,body.slot_id)
@@ -570,8 +587,8 @@ def confirm(bid:str,id=Depends(identity)):
         b=c.execute("SELECT b.*,s.hospital_id,s.updated FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
         if not b: fail(404,"Booking not found")
         if b["state"]=="confirmed": return {"id":bid,"state":"confirmed"}
-        if b["state"]!="held" or b["expires"]<=time.time(): fail(409,"Not a valid hold")
-        if time.time()-b["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        if b["state"]!="held" or hold_expired(b): fail(409,"Not a valid hold")
+        if not is_fresh(b): fail(409,"Schedule requires provider verification")
         c.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(bid,)); audit(c,actor,"confirm",bid)
         return {"id":bid,"state":"confirmed"}
 @app.post("/bookings/{bid}/cancel")
@@ -614,7 +631,7 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         s=c.execute("SELECT * FROM slots WHERE id=?",(body.slot_id,)).fetchone()
         if not s: fail(404,"Slot not found")
         doctor_taking_bookings(c,s)
-        if time.time()-s["updated"]>STALE_AFTER: fail(409,"Schedule requires provider verification")
+        if not is_fresh(s): fail(409,"Schedule requires provider verification")
         require_published(s)
         if is_past(s): fail(409,"Slot time has passed")
         check_hold_fairness(c,actor,body.slot_id)
@@ -650,7 +667,7 @@ def parse_start(text):
     except ValueError: fail(422,"starts_at must be ISO 8601 with a UTC offset")
     if t.tzinfo is None: fail(422,"starts_at must be ISO 8601 with a UTC offset")
     epoch=t.timestamp(); now=time.time()
-    if epoch<=now: fail(422,"starts_at must be in the future")
+    if time_passed(epoch,now): fail(422,"starts_at must be in the future")
     if epoch>now+MAX_AHEAD: fail(422,"starts_at must be at most 90 days ahead")
     return epoch
 def own_slot(c,slot_id,tenant):
@@ -659,8 +676,8 @@ def own_slot(c,slot_id,tenant):
     return row if row and row["hospital_id"]==tenant else None
 def staff_slot(c,slot_id):
     d=dict(c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
-    b=c.execute("SELECT state FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone()
-    fresh=time.time()-d["updated"]<=STALE_AFTER
+    b=slot_taken(c,slot_id)
+    fresh=is_fresh(d)
     status=b["state"] if b else ("available" if fresh else "unconfirmed")
     return {"id":d["id"],"hospital_id":d["hospital_id"],"physician":d["physician"],"physician_id":d["physician_id"],
             "specialty":d["specialty"],"starts_at":iso_utc(d["starts_at"]),"time_label":time_label(d),"fee_php":d["fee"],
@@ -695,7 +712,7 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
             c.execute("UPDATE slots SET updated=? WHERE id=?",(now,slot_id)); audit(c,actor,"slot_verify",slot_id)
             time_opened(c,slot_id)
             return staff_slot(c,slot_id)
-        if c.execute("SELECT 1 FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone():
+        if slot_taken(c,slot_id):
             fail(409,"Slot has an active booking")
         c.execute("UPDATE slots SET physician=?,specialty=?,start_label=?,fee=?,updated=?,physician_id=?,starts_at=? WHERE id=?",
                   (doc["name"],doc["specialty"],label,body.fee_php,now,pid,starts,slot_id))
@@ -964,7 +981,7 @@ def simulate_reminders(id=Depends(identity)):
     with booking_operation() as c:
         now=time.time(); created=skipped=0
         rows=c.execute("SELECT b.id bid,b.patient_id,v.* FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
-                       "WHERE b.state='confirmed' AND v.hospital_id=? AND v.starts_at>? AND v.starts_at<=? ORDER BY v.starts_at,b.id",
+                       "WHERE b.state='confirmed' AND v.hospital_id=? AND "+upcoming_sql("v.starts_at")+" AND v.starts_at<=? ORDER BY v.starts_at,b.id",
                        (tenant,now,now+REMINDER_WINDOW)).fetchall()
         for r in rows:
             body=(f"Reminder: your appointment with {r['dname']} at {r['hospital_name']} is on {time_label(r)}. "

@@ -1,6 +1,6 @@
 {
-  "build": "22369d3",
-  "built_at": "2026-12-26T02:29:45Z",
+  "build": "063f2e7",
+  "built_at": "2026-12-26T18:01:47Z",
   "pyodide": "0.27.7",
   "pyodide_packages": [
     "annotated-types",
