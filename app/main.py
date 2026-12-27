@@ -18,6 +18,8 @@ DEMO = {
     "admin-north": ("admin","a-north","north"),        # contract §10.1: hospital roster admins
     "admin-central": ("admin","a-central","central"),
 }
+# §2.7 owner amendment (27 Dec, check-in): the synthetic patients' display names. Real names are real data (owner-only).
+PATIENT_NAMES={"p-a":"Patient A","p-b":"Patient B"}
 SPECIALTIES=("Cardiology","Dermatology","Family Medicine","General Surgery","Internal Medicine","Neurology",
              "Obstetrics and Gynecology","Ophthalmology","Orthopedics","Otorhinolaryngology","Pediatrics","Psychiatry")
 HOLD_TTL=120
@@ -36,7 +38,7 @@ SIGNIN_WINDOW=900
 API_DOCS=frozenset({"/docs","/redoc","/openapi.json","/docs/oauth2-redirect"})
 BOOKING_ROLES=("patient","staff")
 # §2.7: the only booking fields a non-patient may receive. An allow-list, so a new column is private by default.
-STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label","attendance","attendance_at")   # allow-list: a new role gets no booking access until it is added here
+STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label","attendance","attendance_at","patient_name")   # allow-list: a new role gets no booking access until it is added here
 def auth_mode():
     """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
     m=os.environ.get("TRENOVAHEALTH_AUTH_MODE","local").strip().lower()
@@ -619,9 +621,14 @@ def list_bookings(id=Depends(identity)):
             d=dict(r); d.pop("appt_physician_id"); d.pop("attendance_by")   # §4a: who recorded a visit is audited, not shown
             slot={"starts_at":d.pop("appt_starts_at"),"start_label":d.pop("appt_start_label")}
             d["starts_at"]=iso_utc(slot["starts_at"]); d["time_label"]=time_label(slot)
-            # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so
-            # staff get the appointment but never who it is for, nor anything that links one patient's bookings.
+            # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so staff
+            # get the appointment through an allow-list. Owner amendment (27 Dec, check-in): for a CONFIRMED booking the
+            # desk also sees the patient's name, to check the right person in. Nothing else: no id, contact or links.
+            if role!="patient":
+                d["patient_name"]=PATIENT_NAMES.get(d["patient_id"],"Name not on file") if d["state"]=="confirmed" else None
             out.append(d if role=="patient" else {k:d[k] for k in STAFF_BOOKING_FIELDS})
+        if role=="staff" and any(x.get("patient_name") for x in out):
+            audit(c,actor,"view_patient_names",tenant)   # every view of names is logged (same rule as §14)
         return out
 @app.post("/bookings/{bid}/confirm")
 def confirm(bid:str,id=Depends(identity)):

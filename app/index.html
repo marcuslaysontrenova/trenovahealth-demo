@@ -784,6 +784,9 @@ function bookingRow(ctx,item,slots){
   st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
+  // Owner amendment (27 Dec, check-in; §2.7): the desk sees who a confirmed visit is for. The server sends the name
+  // for confirmed bookings only, and logs each list that shows names.
+  if(staff&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n)}
   const cd=countdown(ctx,item);if(cd)left.append(cd);
   if(item.attendance){let v=el('p',(patient?VISIT_PATIENT:VISIT)[item.attendance]||item.attendance);v.className=item.attendance==='no_show'?'state-ended':'state-confirmed';left.append(v)}
   if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'));
