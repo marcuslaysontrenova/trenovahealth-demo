@@ -277,6 +277,11 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
   .tabbar button[aria-current=page]{color:var(--brand)}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* G9 schedule tools: free text and controls never widen a 375 px screen (CI fonts are wider than local ones) */
+#templates,#generate,#cancel-day,#verify-week{max-width:100%}
+#templates>*,#generate>*,#cancel-day>*,#verify-week>*{max-width:100%;overflow-wrap:anywhere}
+#templates fieldset{min-width:0;border:1px solid var(--line,#ccd);border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px}
+#templates fieldset label{display:inline-flex;align-items:center;gap:4px}
 </style>
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
@@ -376,7 +381,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="accounts-section" aria-labelledby="accounts-h" hidden><div class="sec-h"><div><h2 id="accounts-h">Staff accounts</h2><p class="sub">Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.</p></div></div><div id="staff-add" class="form"></div><div id="staff-accounts"></div></section>
-<section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
+<section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="templates" class="form"></div><div id="generate" class="form"></div><div id="verify-week" class="form"></div><div id="cancel-day" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
 <section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
 <section id="directory-section" aria-labelledby="dir-h"><div class="sec-h"><div><h2 id="dir-h">Hospitals and doctors</h2><p class="sub">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p></div></div><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
@@ -468,7 +473,7 @@ function clearWorkspace(text){
   clearPasswords();   // Codex #113: typed passwords never outlive the identity they were typed for (sign-out, switch, sign-in)
   clinicDraft=null;timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
-  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
@@ -940,7 +945,9 @@ function bookingRow(ctx,item,slots){
   const patient=ctx.role==='patient', staff=ctx.role==='staff'||ctx.role==='secretary', secretary=ctx.role==='secretary', doctor=ctx.role==='doctor';
   let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
-  let st=el('p',(staff&&STAFF_STATE[item.state])||(doctor&&DOCTOR_STATE[item.state])||STATE[item.state]||item.state);
+  // §9.8 (G9): a day the hospital cancelled says so, with the reason in words.
+  let st=el('p',item.state==='canceled'&&item.hospital_cancel_reason?'Cancelled by the hospital — '+(CANCEL_WORDS[item.hospital_cancel_reason]||'a hospital scheduling change')+'. Please book another time.'
+    :(staff&&STAFF_STATE[item.state])||(doctor&&DOCTOR_STATE[item.state])||STATE[item.state]||item.state);
   st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
@@ -1036,6 +1043,7 @@ function renderSchedule(ctx,schedule,doctors){
     const locked=LIVE.includes(s.status);edit.disabled=locked;   // held, requested (§6a) or confirmed
     edit.onclick=()=>{if(current(ctx))scheduleForm(ctx,doctors,s)};
     ops.append(edit);if(locked)ops.append(el('p','Has an active booking; it cannot be changed.'));
+    else ops.append(action(ctx,'Withdraw',async()=>{await req(ctx,'/staff/slots/'+encodeURIComponent(s.id),'DELETE');return 'Withdrawn. Patients no longer see this time.'},false,'Withdraw '+s.id));   // §9.8
     row.append(ops);$('schedule').append(row);
   }
 }
@@ -1043,10 +1051,123 @@ async function loadSchedule(ctx){
   $('schedule').replaceChildren(el('p','Loading schedule…'));$('schedule-form').replaceChildren();
   try{
     const [schedule,doctors]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/hospitals/'+ctx.tenant+'/physicians')]);
-    if(current(ctx))renderSchedule(ctx,schedule,doctors);
+    if(current(ctx)){renderSchedule(ctx,schedule,doctors);verifyWeekForm(ctx,doctors);cancelDayForm(ctx,doctors);loadTemplates(ctx,doctors)}   // G9: templates load on their own
   }catch(e){if(current(ctx))$('schedule').replaceChildren(el('p','The schedule could not be loaded.'))}
 }
 
+/* ---- §9.7–9.8 Weekly templates, generating times, withdrawing and cancelling a doctor's day (G9) ---- */
+// Templates hold no patient data. Cancelling a day tells each patient in the app (a simulated message); staff see counts only.
+const DAY_NUMS=[1,2,3,4,5,6,7];   // ISO weekdays; names from WEEKDAYS (§15 block), index n-1
+const CANCEL_WORDS={doctor_unavailable:'the doctor is not available',clinic_closed:'the clinic is closed',hospital_emergency:'a hospital emergency',holiday:'a holiday',other:'a hospital scheduling change'};
+const SKIP_WORDS={existing:'already published',overlap:'overlap a published time',past:'already started',cancelled_day:'on a cancelled day',inactive_doctor:'doctor inactive'};
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+function skippedText(r){const s=Object.entries(r.skipped||{}).filter(([,n])=>n).map(([k,n])=>n+' '+SKIP_WORDS[k]);return s.length?'Skipped: '+s.join(', ')+'.':''}
+// A preview and its confirm step (Codex on #119): the confirm acts on exactly the inputs that were previewed, never on the
+// current controls. Each preview has a revision; changing an input or starting another preview makes older replies void.
+function previewState(out,go){const s={rev:0,body:null};s.reset=()=>{s.rev++;s.body=null;go.disabled=true;out.textContent=''};return s}
+function previewButton(ctx,text,label,s,out,go,body,send){
+  let b=el('button',text);b.className='secondary';b.setAttribute('aria-label',label);
+  b.onclick=async()=>{
+    if(!current(ctx))return;
+    s.reset();const mine=s.rev;
+    let input;try{input=body()}catch(e){out.textContent=e.message;return}
+    try{const r=await send(input);if(current(ctx)&&mine===s.rev){out.textContent=r.text;s.body=r.ok?input:null;go.disabled=!r.ok}}
+    catch(e){if(current(ctx)&&mine===s.rev)out.textContent=e.message}
+  };
+  return b;
+}
+const previewed=s=>{if(!s.body)throw Error('Check again before confirming.');return s.body};
+function templateForm(ctx,doctors,templates){
+  const f=$('templates');f.replaceChildren();
+  if(!doctors.length)return;
+  f.append(el('h3','Weekly templates'));
+  if(!templates.length)f.append(el('p','No templates yet. Set one per doctor, then generate the times below.'));
+  for(const t of templates){
+    const days=DAY_NUMS.filter(n=>t.weekdays.includes(n)).map(n=>WEEKDAYS[n-1]).join(', ');
+    f.append(el('p',t.physician+': '+days+', '+t.start+'–'+t.end+', every '+t.slot_minutes+' min ('+plural(t.slots_per_day,'time','times')+' a day) · '+
+      (t.fee_php==null?'Fee unknown':'₱'+t.fee_php)+(t.active?'':' · doctor inactive: no times are generated')));
+  }
+  const byDoc=new Map(templates.map(t=>[t.physician_id,t]));
+  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]));
+  const box=DAY_NUMS.map(n=>[n,input('checkbox','')]);
+  const start=input('time','09:00'),end=input('time','12:00'),mins=input('number','15',{min:'5',max:'240'}),price=input('number','',{min:'0',max:'1000000'});
+  const fill=()=>{const t=byDoc.get(doc.value);for(const [n,b] of box)b.checked=t?t.weekdays.includes(n):n<=5;
+    start.value=t?t.start:'09:00';end.value=t?t.end:'12:00';mins.value=String(t?t.slot_minutes:15);price.value=t&&t.fee_php!=null?String(t.fee_php):''};
+  doc.onchange=fill;fill();
+  const days=el('fieldset','');days.append(el('legend','Clinic days'),...box.map(([n,b])=>field(WEEKDAYS[n-1],b)));
+  f.append(field('Doctor',doc),days,field('Starts (Manila)',start),field('Ends (same day)',end),field('Minutes per patient',mins),field('Fee (₱, optional)',price),
+    action(ctx,'Save template',async()=>{
+      const weekdays=box.filter(([,b])=>b.checked).map(([n])=>n);
+      if(!weekdays.length)throw Error('Choose at least one clinic day.');
+      if(!start.value||!end.value||end.value<=start.value)throw Error('The end must be after the start on the same day.');
+      await req(ctx,'/staff/templates/'+encodeURIComponent(doc.value),'PUT',{weekdays,start:start.value,end:end.value,slot_minutes:Number(mins.value),fee_php:price.value===''?null:Number(price.value)});
+      return 'Template saved. Generate times to publish them.'}));
+}
+function generateForm(ctx,templates){
+  const f=$('generate');f.replaceChildren();
+  if(!templates.length)return;
+  const who=select([['','All doctors with a template'],...templates.map(t=>[t.physician_id,t.physician])]);
+  const n=input('number','7',{min:'1',max:'28'});
+  const out=el('p','');out.setAttribute('role','status');
+  const body=()=>{const d=Number(n.value);if(!Number.isInteger(d)||d<1||d>28)throw Error('Choose 1 to 28 days.');
+    return {from:manilaDay(0),to:manilaDay(d-1),...(who.value?{physician_id:who.value}:{})}};
+  let s;
+  const go=action(ctx,'Generate times',async()=>{const r=await req(ctx,'/staff/templates/generate','POST',previewed(s));
+    return plural(r.created,'time','times')+' published and verified. '+skippedText(r)},true,'Generate times (after the preview)');
+  s=previewState(out,go);
+  who.onchange=n.oninput=n.onchange=s.reset;
+  f.append(el('h3','Generate times'),field('Doctor',who),field('Next N days (today included, up to 28)',n),
+    previewButton(ctx,'Preview','Preview how many times will be generated',s,out,go,body,async b=>{
+      const r=await req(ctx,'/staff/templates/generate','POST',{...b,dry_run:true});
+      return {ok:r.created>0,text:'Preview: '+plural(r.created,'new time','new times')+' from '+r.from+' to '+r.to+'. '+skippedText(r)}}),go,out);
+}
+function cancelDayForm(ctx,doctors){
+  const f=$('cancel-day');f.replaceChildren();
+  if(!doctors.length)return;
+  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]));
+  const date=input('date',manilaDay(1),{min:manilaDay(0)});
+  const reason=select(Object.entries(CANCEL_WORDS).map(([k,v])=>[k,cap(v)]));
+  const out=el('p','');out.setAttribute('role','status');
+  const body=()=>{if(!date.value)throw Error('Choose a date.');return {physician_id:doc.value,date:date.value,reason_code:reason.value}};
+  const send=(b,extra={})=>req(ctx,'/staff/doctors/'+encodeURIComponent(b.physician_id)+'/cancel-day','POST',{date:b.date,reason_code:b.reason_code,...extra});
+  let s;
+  const go=action(ctx,"Cancel this doctor's day",async()=>{
+    const r=await send(previewed(s));
+    return 'Day cancelled. '+plural(r.patients_told,'patient was','patients were')+' told in the app; '+plural(r.times_withdrawn,'time was','times were')+' withdrawn.'},true,"Confirm: cancel this doctor's day");
+  s=previewState(out,go);
+  doc.onchange=date.oninput=date.onchange=reason.onchange=s.reset;
+  f.append(el('h3',"Cancel a doctor's day"),el('p','Every booking with this doctor that day is cancelled by the hospital. Each patient gets a message in the app (simulated: no SMS or e-mail). The remaining times are withdrawn and the waitlist gets no offer for that day.'),
+    field('Doctor',doc),field('Date (Manila)',date),field('Reason (the patient sees it)',reason),
+    previewButton(ctx,'Check who is affected','Check who is affected: how many patients will be told',s,out,go,body,async b=>{
+      const r=await send(b,{dry_run:true});
+      return {ok:true,text:(r.already_cancelled?'This day is already cancelled. ':'')+'This cancels '+plural(r.bookings_cancelled,'booking','bookings')+': '+
+        plural(r.patients_told,'patient','patients')+' will be told. '+plural(r.times_withdrawn,'open time','open times')+' will be withdrawn.'+
+        (r.visits_kept?' '+plural(r.visits_kept,'visit that has already happened is','visits that have already happened are')+' kept.':'')}}),go,out);
+}
+// §9.9 (lead decision): generated times are fresh for 24 hours, so staff confirm the coming week in one action.
+function verifyWeekForm(ctx,doctors){
+  const f=$('verify-week');f.replaceChildren();
+  if(!doctors.length)return;
+  const who=select([['','All doctors'],...doctors.map(d=>[d.id,d.name])]);
+  const out=el('p','');out.setAttribute('role','status');
+  const body=()=>who.value?{physician_id:who.value}:{};
+  let s;
+  const go=action(ctx,"Verify this week's times",async()=>{const r=await req(ctx,'/staff/schedule/verify-week','POST',previewed(s));
+    return plural(r.verified,'time','times')+' verified as correct now.'},true,"Verify this week's times (after the check)");
+  s=previewState(out,go);
+  who.onchange=s.reset;
+  f.append(el('h3',"Verify this week's times"),el('p','Times need verifying every 24 hours. This confirms every open time in the next 7 days that has no booking.'),
+    field('Doctor',who),previewButton(ctx,'Count times','Count times to verify',s,out,go,body,async b=>{
+      const r=await req(ctx,'/staff/schedule/verify-week','POST',{...b,dry_run:true});
+      return {ok:r.verified>0,text:plural(r.verified,'time','times')+' in the next 7 days will be marked verified.'}}),go,out);
+}
+async function loadTemplates(ctx,doctors){
+  try{
+    const templates=await req(ctx,'/staff/templates');
+    if(!current(ctx))return;
+    templateForm(ctx,doctors,templates);generateForm(ctx,templates);
+  }catch(e){if(current(ctx))$('templates').replaceChildren(el('p','The weekly templates could not be loaded.'))}
+}
 /* ---- §19 Doctor accounts (G10): the treating doctor's own patients and published times, read-only ---- */
 async function loadDoctorTimes(ctx){
   $('doctor-times').replaceChildren(el('p','Loading your times…'));
@@ -1060,7 +1181,7 @@ async function loadDoctorTimes(ctx){
 
 /* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
 const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
-const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder'};
+const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder',hospital_cancel:'Cancelled by the hospital'};
 const when=epoch=>{const m=manila(epoch);return m.wd+' '+m.d+' '+m.mo+' '+m.hm};
 function renderWaitlist(ctx,entries,msgs){
   $('waitlist').replaceChildren();$('messages').replaceChildren();
@@ -1404,7 +1525,7 @@ async function refresh(successMessage=''){
   // Remove old identities, query results and controls before making network requests.
   $('slots').replaceChildren(el('p','Loading appointments…'));
   $('bookings').replaceChildren(el('p','Loading bookings…'));
-  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();
   // Saved doctors and an open profile belong to the person who opened them: cleared on every refresh and identity change.
   saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;

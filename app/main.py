@@ -1,5 +1,5 @@
 """Local-only synthetic-data booking starter. Never expose this demo to the internet."""
-import hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
+import contextvars, hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -97,7 +97,7 @@ def init():
         CREATE UNIQUE INDEX IF NOT EXISTS one_waiting ON waitlist(patient_id,hospital_id,physician_id) WHERE state='waiting';
         CREATE INDEX IF NOT EXISTS waitlist_doctor ON waitlist(hospital_id,physician_id,state);
         CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, recipient TEXT NOT NULL,
-          kind TEXT NOT NULL CHECK(kind IN ('waitlist_offer','waitlist_closed','reminder_24h')),
+          kind TEXT NOT NULL CHECK(kind IN ('waitlist_offer','waitlist_closed','reminder_24h','hospital_cancel')),
           booking_id TEXT, waitlist_id TEXT, slot_id TEXT, body TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
           channel TEXT NOT NULL DEFAULT 'simulated' CHECK(channel='simulated'), created REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS outbox_recipient ON outbox(recipient, created);
@@ -141,6 +141,7 @@ def init():
             migrate_doctors(s)       # §19: after the roster, which a doctor account is linked to
             migrate_booking_appointments(s)
             migrate_profiles(s)
+            migrate_schedules(s)   # §9.7–9.8 (G9): templates, withdrawn times, cancelled days
             for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
                 s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
                           "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,'seed',?,'seed')",row+(now,now))
@@ -236,6 +237,7 @@ def time_opened(c,slot_id):
     """
     v=c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()
     if not v or v["physician_id"] is None or not holdable(c,v): return 0
+    if offers_suppressed(v): return 0   # §9.8: a day being cancelled must not offer its times (Codex on #119)
     body=(f"A time opened with {v['dname']} at {v['hospital_name']}: {time_label(v)}. "
           "Another patient may book it first. This is not a booking.")
     n=0
@@ -340,7 +342,7 @@ def is_past(d,now=None): return d["starts_at"] is not None and time_passed(d["st
 def time_open(d,now=None):
     """The one availability rule for a slot's time (contract §9): published and still in the future. Every place that
     shows or counts availability uses this, so none can disagree with hold and reschedule (Codex, RC-4 #90 and #94)."""
-    return d["starts_at"] is not None and not is_past(d,now)
+    return d["starts_at"] is not None and not is_past(d,now) and d["withdrawn"] is None   # §9.8: a withdrawn time is never open
 # The one hold-expiry rule: a hold whose expiry is at or before now has expired; the reaper uses the SQL mirror.
 EXPIRED_HOLD_SQL="state IN ('held','requested') AND expires<=?"   # a hold's checkout or a request's answer deadline
 def hold_expired(b,now=None): return b["expires"]<=(now if now is not None else time.time())
@@ -356,6 +358,7 @@ def require_published(s):
     """Contract §9: NULL starts_at means the time is not published. Such a slot is never bookable: a database made
     before the starts_at migration keeps NULL until staff set a time (Codex, RC-4 review #90). Same rule as holdable()."""
     if s["starts_at"] is None: fail(409,"Slot time is not published")
+    if s["withdrawn"] is not None: fail(409,"This time was withdrawn by the hospital")   # §9.8
 LIVE_STATES=("held","requested","confirmed")
 LIVE_STATES_SQL="('held','requested','confirmed')"
 def expire(c):
@@ -494,7 +497,7 @@ def slots(specialty:str="",city:str="",id=Depends(identity)):
     with tx() as c:
         expire(c)
         # §10.6: an inactive doctor's slots are not patient-facing.
-        rows=c.execute("SELECT * FROM ("+SLOT_VIEW+""") v, (SELECT 1) WHERE dactive=1
+        rows=c.execute("SELECT * FROM ("+SLOT_VIEW+""") v, (SELECT 1) WHERE dactive=1 AND withdrawn IS NULL
           AND lower(dspec) LIKE ? AND lower(city) LIKE ? ORDER BY fee,id""",("%"+specialty.lower()+"%","%"+city.lower()+"%")).fetchall()
         result=[]
         for r in rows:
@@ -509,7 +512,7 @@ def Filter():
 def directory_slots(c):
     """All slots with hospital data and freshness/availability, after reaping expired holds."""
     now=time.time()
-    rows=c.execute("SELECT * FROM ("+SLOT_VIEW+") v WHERE dactive=1").fetchall()   # §10.7: inactive doctors count for nothing
+    rows=c.execute("SELECT * FROM ("+SLOT_VIEW+") v WHERE dactive=1 AND withdrawn IS NULL").fetchall()   # §10.7, §9.8: inactive doctors and withdrawn times count for nothing
     out=[]
     for r in rows:
         d=dict(r); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
@@ -863,7 +866,7 @@ def staff_slot(c,slot_id):
     d=dict(c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
     b=slot_taken(c,slot_id)
     fresh=is_fresh(d)
-    status=b["state"] if b else ("available" if fresh else "unconfirmed")
+    status=b["state"] if b else ("withdrawn" if d["withdrawn"] is not None else "available" if fresh else "unconfirmed")
     return {"id":d["id"],"hospital_id":d["hospital_id"],"physician":d["physician"],"physician_id":d["physician_id"],
             "specialty":d["specialty"],"starts_at":iso_utc(d["starts_at"]),"time_label":time_label(d),"fee_php":d["fee"],
             "coverage":"unknown","fresh":fresh,"updated_epoch":d["updated"],"status":status}
@@ -885,6 +888,7 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
         if existing and existing["hospital_id"]!=tenant: fail(404,"Slot not found")
         label=datetime.fromtimestamp(starts,MANILA).strftime("%a %d %b %H:%M")
         doc=roster_doctor(c,tenant,body.physician_id); pid=body.physician_id
+        if day_cancelled(c,tenant,pid,starts): fail(409,"This doctor's day is cancelled")   # §9.8
         if not existing:
             # physician/specialty text columns are legacy (§10.5): kept filled for migration, never served.
             c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -892,6 +896,8 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
             audit(c,actor,"slot_publish",slot_id); response.status_code=201
             time_opened(c,slot_id)
             return staff_slot(c,slot_id)
+        if existing["withdrawn"] is not None:   # §9.8: re-publishing a withdrawn time restores it
+            c.execute("UPDATE slots SET withdrawn=NULL WHERE id=?",(slot_id,)); audit(c,actor,"slot_restore",slot_id)
         same=(existing["physician_id"],existing["starts_at"],existing["fee"])==(pid,starts,body.fee_php)
         if same:
             c.execute("UPDATE slots SET updated=? WHERE id=?",(now,slot_id)); audit(c,actor,"slot_verify",slot_id)
@@ -919,7 +925,7 @@ def staff_schedule(id=Depends(identity)):
     init()
     with tx() as c:
         expire(c)
-        ids=[r["id"] for r in c.execute("SELECT id FROM slots WHERE hospital_id=? ORDER BY starts_at IS NULL, starts_at, id",(tenant,))]
+        ids=[r["id"] for r in c.execute("SELECT id FROM slots WHERE hospital_id=? AND withdrawn IS NULL ORDER BY starts_at IS NULL, starts_at, id",(tenant,))]
         return [staff_slot(c,i) for i in ids]
 # ---- Hospital roster (contract §10, A21). Each hospital admin maintains its own listing only.
 def admin_only(id):
@@ -1543,6 +1549,250 @@ def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
             audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 
+# ---- §9.7–9.8 Weekly templates, withdrawing a time, cancelling a doctor's day (G9; gaps B6, B6b) ----
+# Staff only, own hospital only. Templates and generated times carry no patient data. Cancelling a day tells each
+# affected patient in the simulated outbox (never SMS or e-mail); staff get counts only (directive #11).
+GENERATE_MAX_DAYS=28        # §9.7: generate at most 28 days ahead (Manila)
+CANCEL_MAX_DAYS=90          # §9.8: a day can be cancelled up to the §9.1 publishing horizon
+MAX_SLOTS_PER_DAY=96
+CANCEL_REASONS={"doctor_unavailable":"the doctor is not available","clinic_closed":"the clinic is closed",
+                "hospital_emergency":"a hospital emergency","holiday":"a holiday","other":"a hospital scheduling change"}
+TEMPLATES_DDL="""CREATE TABLE IF NOT EXISTS schedule_templates(hospital_id TEXT NOT NULL REFERENCES hospitals(id),
+  physician_id TEXT NOT NULL REFERENCES physicians(id), weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+  slot_minutes INTEGER NOT NULL CHECK(slot_minutes BETWEEN 5 AND 240), fee INTEGER CHECK(fee IS NULL OR fee BETWEEN 0 AND 1000000),
+  updated REAL NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY(hospital_id,physician_id), CHECK(start_time<end_time))"""
+CANCELLED_DDL="""CREATE TABLE IF NOT EXISTS cancelled_days(hospital_id TEXT NOT NULL REFERENCES hospitals(id),
+  physician_id TEXT NOT NULL REFERENCES physicians(id), day TEXT NOT NULL,
+  reason_code TEXT NOT NULL CHECK(reason_code IN ('doctor_unavailable','clinic_closed','hospital_emergency','holiday','other')),
+  cancelled REAL NOT NULL, cancelled_by TEXT NOT NULL, PRIMARY KEY(hospital_id,physician_id,day))"""
+def migrate_schedules(c):
+    """§9.7–9.8, idempotent: templates, cancelled days, slots.withdrawn, bookings.hospital_cancel_reason, and the
+    outbox kind 'hospital_cancel'. SQLite cannot alter a CHECK, so an older outbox is rebuilt once with every row and id."""
+    c.execute(TEMPLATES_DDL); c.execute(CANCELLED_DDL)
+    if "withdrawn" not in {r["name"] for r in c.execute("PRAGMA table_info(slots)")}:
+        c.execute("ALTER TABLE slots ADD COLUMN withdrawn REAL")   # NULL = offered; else when staff withdrew it
+    if "hospital_cancel_reason" not in {r["name"] for r in c.execute("PRAGMA table_info(bookings)")}:
+        c.execute("ALTER TABLE bookings ADD COLUMN hospital_cancel_reason TEXT")
+    ddl=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='outbox'").fetchone()[0]
+    if "'hospital_cancel'" not in ddl:
+        old="'reminder_24h')"
+        if ddl.count(old)!=1: raise RuntimeError("outbox schema not recognised; refusing to migrate")
+        new_ddl=ddl.replace(old,"'reminder_24h','hospital_cancel')").replace("outbox(","outbox_new(",1)
+        c.execute(new_ddl)
+        c.execute("INSERT INTO outbox_new(id,recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created) "
+                  "SELECT id,recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created FROM outbox")
+        c.execute("DROP TABLE outbox"); c.execute("ALTER TABLE outbox_new RENAME TO outbox")
+        c.execute("CREATE INDEX IF NOT EXISTS outbox_recipient ON outbox(recipient, created)")
+HHMM=r"^([01]\d|2[0-3]):[0-5]\d$"
+class TemplateIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    weekdays:list[int]=Field(min_length=1,max_length=7)
+    start:str=Field(pattern=HHMM)
+    end:str=Field(pattern=HHMM)
+    slot_minutes:int=Field(ge=5,le=240)
+    fee_php:int|None=Field(default=None,ge=0,le=1_000_000)
+class GenerateIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    from_:str=Field(alias="from",min_length=10,max_length=10)
+    to:str=Field(min_length=10,max_length=10)
+    physician_id:str|None=Field(default=None,min_length=1,max_length=80)
+    dry_run:bool=False
+class CancelDayIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    date:str=Field(min_length=10,max_length=10)
+    reason_code:str=Field(pattern="^("+"|".join(CANCEL_REASONS)+")$")
+    dry_run:bool=False
+def minutes(hhmm): h,m=hhmm.split(":"); return int(h)*60+int(m)
+def slots_per_day(start,end,length): return max(0,(minutes(end)-minutes(start))//length)
+def day_bounds(day):
+    """A Manila day as [start, end) UTC epochs. Manila has no daylight saving, so every day is 24 hours."""
+    start=datetime(day.year,day.month,day.day,tzinfo=MANILA).timestamp(); return start,start+86400
+def day_cancelled(c,tenant,pid,epoch):
+    day=datetime.fromtimestamp(epoch,MANILA).date().isoformat()
+    return c.execute("SELECT 1 FROM cancelled_days WHERE hospital_id=? AND physician_id=? AND day=?",(tenant,pid,day)).fetchone() is not None
+def template_view(r):
+    return {"physician_id":r["physician_id"],"physician":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),
+            "weekdays":[int(x) for x in r["weekdays"].split(",")],"start":r["start_time"],"end":r["end_time"],
+            "slot_minutes":r["slot_minutes"],"fee_php":r["fee"],"slots_per_day":slots_per_day(r["start_time"],r["end_time"],r["slot_minutes"]),
+            "updated_epoch":r["updated"]}
+TEMPLATE_VIEW="""SELECT t.*,p.name,a.specialty,a.active FROM schedule_templates t JOIN physicians p ON p.id=t.physician_id
+   JOIN affiliations a ON a.hospital_id=t.hospital_id AND a.physician_id=t.physician_id WHERE t.hospital_id=?"""
+@app.get("/staff/templates")
+def list_templates(id=Depends(identity)):
+    actor,tenant=staff_only(id); init()
+    with tx() as c:
+        return [template_view(r) for r in c.execute(TEMPLATE_VIEW+" ORDER BY p.name,t.physician_id",(tenant,)).fetchall()]
+@app.put("/staff/templates/{physician_id}")
+def put_template(body:TemplateIn,response:Response,physician_id:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    if len(set(body.weekdays))!=len(body.weekdays) or not all(1<=d<=7 for d in body.weekdays): fail(422,"weekdays must be distinct numbers 1 (Monday) to 7 (Sunday)")
+    if minutes(body.end)<=minutes(body.start): fail(422,"End must be after start on the same day; a clinic session cannot run past midnight")
+    n=slots_per_day(body.start,body.end,body.slot_minutes)
+    if n<1: fail(422,"The session is shorter than one appointment")
+    if n>MAX_SLOTS_PER_DAY: fail(422,f"At most {MAX_SLOTS_PER_DAY} times a day")
+    init()
+    with booking_operation() as c:
+        roster_doctor(c,tenant,physician_id)
+        new=c.execute("SELECT 1 FROM schedule_templates WHERE hospital_id=? AND physician_id=?",(tenant,physician_id)).fetchone() is None
+        c.execute("INSERT OR REPLACE INTO schedule_templates(hospital_id,physician_id,weekdays,start_time,end_time,slot_minutes,fee,updated,updated_by) "
+                  "VALUES(?,?,?,?,?,?,?,?,?)",(tenant,physician_id,",".join(map(str,sorted(body.weekdays))),body.start,body.end,
+                  body.slot_minutes,body.fee_php,time.time(),actor))
+        audit(c,actor,"template_set",f"{tenant}:{physician_id}")
+        if new: response.status_code=201
+        return template_view(c.execute(TEMPLATE_VIEW+" AND t.physician_id=?",(tenant,physician_id)).fetchone())
+def generated_id(tenant,pid,start):
+    t=datetime.fromtimestamp(start,MANILA)
+    return f"g-{t.strftime('%Y%m%d-%H%M')}-{hashlib.sha256(f'{tenant}|{pid}'.encode()).hexdigest()[:10]}"
+def generate_times(c,tenant,actor,frm,to,pid,dry):
+    rows=c.execute(TEMPLATE_VIEW+(" AND t.physician_id=?" if pid else "")+" ORDER BY p.name,t.physician_id",(tenant,pid) if pid else (tenant,)).fetchall()
+    if pid and not rows: fail(404,"No weekly template for this doctor")
+    now=time.time(); skipped=dict.fromkeys(("existing","overlap","past","cancelled_day","inactive_doctor"),0)
+    created=[]; doctors=[]
+    for t in rows:
+        length=t["slot_minutes"]*60; mine=[]
+        cancelled={r["day"] for r in c.execute("SELECT day FROM cancelled_days WHERE hospital_id=? AND physician_id=?",(tenant,t["physician_id"]))}
+        # Every start this doctor already has here, withdrawn ones included (exact start), and the live ones (overlap).
+        known=c.execute("SELECT starts_at,withdrawn FROM slots WHERE hospital_id=? AND physician_id=? AND starts_at IS NOT NULL",(tenant,t["physician_id"])).fetchall()
+        exact={r["starts_at"] for r in known}; live=[r["starts_at"] for r in known if r["withdrawn"] is None]
+        weekdays={int(x) for x in t["weekdays"].split(",")}
+        day=frm
+        while day<=to:
+            if day.isoweekday() in weekdays:
+                base,_=day_bounds(day); n=slots_per_day(t["start_time"],t["end_time"],t["slot_minutes"])
+                for k in range(n):
+                    start=base+minutes(t["start_time"])*60+k*length
+                    if not t["active"]: skipped["inactive_doctor"]+=1
+                    elif day.isoformat() in cancelled: skipped["cancelled_day"]+=1
+                    elif time_passed(start,now) or start>now+MAX_AHEAD: skipped["past"]+=1
+                    elif start in exact: skipped["existing"]+=1
+                    elif any(abs(s-start)<length for s in live): skipped["overlap"]+=1
+                    else:
+                        sid=generated_id(tenant,t["physician_id"],start)
+                        if c.execute("SELECT 1 FROM slots WHERE id=?",(sid,)).fetchone(): skipped["existing"]+=1; continue   # moved by hand
+                        mine.append((sid,start)); exact.add(start); live.append(start)
+            day+=timedelta(days=1)
+        if not dry:
+            for sid,start in mine:
+                label=datetime.fromtimestamp(start,MANILA).strftime("%a %d %b %H:%M")
+                c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (sid,tenant,t["name"],t["specialty"],label,t["fee"],"unknown",now,t["physician_id"],start))
+                audit(c,actor,"slot_generate",sid)
+            if mine: time_opened(c,min(mine,key=lambda x:x[1])[0])   # §12.6: one offer per waiting patient per call
+        created+=[sid for sid,_ in mine]
+        doctors.append({"physician_id":t["physician_id"],"physician":t["name"],"created":len(mine)})
+    return {"from":frm.isoformat(),"to":to.isoformat(),"dry_run":dry,"created":len(created),"skipped":skipped,"doctors":doctors,"slot_ids":created}
+@app.post("/staff/templates/generate")
+def generate(body:GenerateIn,id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    frm,to=parse_day(body.from_),parse_day(body.to); today=manila_today()
+    if frm<today: fail(422,"from must be today or later (Manila)")
+    if to<frm: fail(422,"to must not be before from")
+    if to>today+timedelta(days=GENERATE_MAX_DAYS): fail(422,f"to must be at most {GENERATE_MAX_DAYS} days ahead")
+    init()
+    with (preview_operation() if body.dry_run else booking_operation()) as c:
+        return generate_times(c,tenant,actor,frm,to,body.physician_id,body.dry_run)
+# §9.8 (Codex on #119): booking_operation()'s expiry runs before a withdrawal or a day cancellation is written, so it may
+# release a hold or request on the very time being taken away. That time must not be offered to the waitlist; the expiry
+# itself still happens, and every other time is offered as usual. Scoped to one request, and to the caller's own hospital.
+CANCELLING=contextvars.ContextVar("cancelling",default=None)   # ("day",hospital,doctor,lo,hi) | ("slot",hospital,slot_id)
+def offers_suppressed(slot):
+    s=CANCELLING.get()
+    if s is None or slot["hospital_id"]!=s[1]: return False
+    if s[0]=="slot": return slot["id"]==s[2]
+    return slot["physician_id"]==s[2] and slot["starts_at"] is not None and s[3]<=slot["starts_at"]<s[4]
+@contextmanager
+def suppressing(scope):
+    token=CANCELLING.set(scope)
+    try: yield
+    finally: CANCELLING.reset(token)
+@contextmanager
+def preview_operation():
+    """§9.7–9.9 dry runs (Codex on #119) write nothing at all: expiry is applied inside the transaction so the counts treat an
+    expired hold or request as expired, and then everything, including that expiry, is rolled back."""
+    c=connect()
+    try:
+        c.execute("BEGIN IMMEDIATE"); expire(c); yield c
+    finally:
+        c.execute("ROLLBACK"); c.close()
+@app.delete("/staff/slots/{slot_id}")
+def withdraw_slot(slot_id:str=SlotId,id=Depends(identity)):
+    actor,tenant=staff_only(id); init()
+    with suppressing(("slot",tenant,slot_id)),booking_operation() as c:
+        s=own_slot(c,slot_id,tenant)
+        if not s: fail(404,"Slot not found")
+        if slot_taken(c,slot_id): fail(409,"This time has a booking; cancel the booking first")
+        if s["withdrawn"] is None:
+            c.execute("UPDATE slots SET withdrawn=? WHERE id=?",(time.time(),slot_id)); audit(c,actor,"slot_withdraw",slot_id)
+        return staff_slot(c,slot_id)
+def cancel_message(c,b,reason):
+    h=c.execute("SELECT name FROM hospitals WHERE id=?",(b["hospital_id"],)).fetchone()
+    label=time_label({"starts_at":b["appt_start"],"start_label":b["appt_start_label"] or b["start_label"]})
+    # Directive #11: no doctor and no specialty, so the text reveals nothing clinical wherever it is later shown.
+    return (f"Cancelled by the hospital: your appointment at {h['name']} on {label} will not take place "
+            f"({CANCEL_REASONS[reason]}). Please book another time.")
+@app.post("/staff/doctors/{physician_id}/cancel-day")
+def cancel_day(body:CancelDayIn,physician_id:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    day=parse_day(body.date); today=manila_today()
+    if day<today: fail(422,"date must be today or later (Manila)")
+    if day>today+timedelta(days=CANCEL_MAX_DAYS): fail(422,f"date must be at most {CANCEL_MAX_DAYS} days ahead")
+    init()
+    with suppressing(None if body.dry_run else ("day",tenant,physician_id)+day_bounds(day)):
+        return cancel_day_tx(body,tenant,actor,physician_id,day)
+def cancel_day_tx(body,tenant,actor,physician_id,day):
+    with (preview_operation() if body.dry_run else booking_operation()) as c:
+        if not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,physician_id)).fetchone(): fail(404,"Doctor not found")
+        prior=c.execute("SELECT reason_code FROM cancelled_days WHERE hospital_id=? AND physician_id=? AND day=?",(tenant,physician_id,day.isoformat())).fetchone()
+        reason=prior["reason_code"] if prior else body.reason_code
+        lo,hi=day_bounds(day)
+        # The booking's own appointment (§4 snapshot) decides its doctor and day, never the slot's current values.
+        bookings=c.execute("SELECT b.*,s.hospital_id,s.start_label,COALESCE(b.appt_starts_at,s.starts_at) appt_start FROM bookings b JOIN slots s ON s.id=b.slot_id "
+                           "WHERE s.hospital_id=? AND COALESCE(b.appt_physician_id,s.physician_id)=? AND b.state IN (?,?,?)"
+                           " AND COALESCE(b.appt_starts_at,s.starts_at)>=? AND COALESCE(b.appt_starts_at,s.starts_at)<?",(tenant,physician_id)+LIVE_STATES+(lo,hi)).fetchall()
+        # A recorded visit is history (§4a), and an appointment whose time has passed is not "cancelled" after the fact.
+        kept=[b for b in bookings if b["attendance"] or time_passed(b["appt_start"])]; gone=[b for b in bookings if b not in kept]
+        slots=c.execute("SELECT id FROM slots WHERE hospital_id=? AND physician_id=? AND withdrawn IS NULL AND starts_at>=? AND starts_at<?",
+                        (tenant,physician_id,lo,hi)).fetchall()
+        kept_slots={b["slot_id"] for b in kept}
+        to_withdraw=[s["id"] for s in slots if s["id"] not in kept_slots]
+        if not body.dry_run:
+            if not prior:
+                c.execute("INSERT INTO cancelled_days VALUES(?,?,?,?,?,?)",(tenant,physician_id,day.isoformat(),reason,time.time(),actor))
+                audit(c,actor,"doctor_day_cancel",f"{tenant}:{physician_id}:{day.isoformat()}")
+            for b in gone:
+                c.execute("UPDATE bookings SET state='canceled',hospital_cancel_reason=? WHERE id=?",(reason,b["id"]))
+                audit(c,actor,"hospital_cancel",b["id"])
+                simulate_message(c,b["patient_id"],"hospital_cancel",f"hospital_cancel:{b['id']}",cancel_message(c,b,reason),booking=b["id"],slot=b["slot_id"])
+            for sid in to_withdraw:   # nothing is reopened, so no waitlist offer is made for this day (§12.6)
+                if slot_taken(c,sid): continue
+                c.execute("UPDATE slots SET withdrawn=? WHERE id=?",(time.time(),sid)); audit(c,actor,"slot_withdraw",sid)
+        return {"physician_id":physician_id,"date":day.isoformat(),"reason_code":reason,"dry_run":body.dry_run,"already_cancelled":prior is not None,
+                "bookings_cancelled":len(gone),"patients_told":len({b["patient_id"] for b in gone}),"times_withdrawn":len(to_withdraw),"visits_kept":len(kept)}
+VERIFY_WEEK=7*86400         # §9.9: the bulk verify covers the next 7 days
+class VerifyWeekIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    physician_id:str|None=Field(default=None,min_length=1,max_length=80)
+    dry_run:bool=False
+@app.post("/staff/schedule/verify-week")
+def verify_week(body:VerifyWeekIn,id=Depends(identity)):
+    """§9.9 (G9): one staff action confirms every unbooked, unwithdrawn time of their own hospital in the next 7 days
+    (optionally one doctor) as correct now. Audited once, with the count; nothing about patients is read or returned."""
+    actor,tenant=staff_only(id); init()
+    with (preview_operation() if body.dry_run else booking_operation()) as c:
+        now=time.time()
+        if body.physician_id and not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,body.physician_id)).fetchone():
+            fail(404,"Doctor not found")
+        q=("SELECT s.* FROM slots s WHERE s.hospital_id=? AND s.withdrawn IS NULL AND s.starts_at IS NOT NULL AND "+upcoming_sql("s.starts_at")+
+           " AND s.starts_at<=?"+(" AND s.physician_id=?" if body.physician_id else "")+" ORDER BY s.starts_at,s.id")
+        rows=[r for r in c.execute(q,(tenant,now,now+VERIFY_WEEK)+((body.physician_id,) if body.physician_id else ())).fetchall() if not slot_taken(c,r["id"])]
+        if not body.dry_run and rows:
+            stale_first={}
+            for r in rows:
+                if not is_fresh(r,now): stale_first.setdefault(r["physician_id"],r["id"])
+                c.execute("UPDATE slots SET updated=? WHERE id=?",(now,r["id"]))
+            audit(c,actor,"slots_verified_bulk",f"{tenant}:{body.physician_id or 'all'}:count={len(rows)}")
+            for sid in stale_first.values(): time_opened(c,sid)   # §12.6: a stale time became holdable; one offer per doctor per call
+        return {"dry_run":body.dry_run,"physician_id":body.physician_id,"verified":len(rows)}
 # ---- §16 Data rights (G7; DA-101, DA-52): see, export and delete my data; retention built, periods set by the owner ----
 # Every table that holds a patient's id, the column that holds it, the key it has in the export, and what deletion does.
 # tests/test_data_rights.py fails when a table gains a `patient_id` column that is not listed here, so new personal data
@@ -1742,7 +1992,7 @@ def doctor_schedule(id=Depends(identity)):
     with tx() as c:
         expire(c)
         ids=[r["id"] for r in c.execute("SELECT s.id FROM slots s JOIN doctor_accounts d ON d.hospital_id=s.hospital_id AND d.physician_id=s.physician_id "
-                                         "WHERE d.account_id=? AND s.hospital_id=? AND s.starts_at IS NOT NULL AND s.starts_at>=? ORDER BY s.starts_at,s.id",
+                                         "WHERE d.account_id=? AND s.hospital_id=? AND s.withdrawn IS NULL AND s.starts_at IS NOT NULL AND s.starts_at>=? ORDER BY s.starts_at,s.id",   # §9.8: withdrawn times are gone
                                          (actor,tenant,today))]
         return [{k:v for k,v in staff_slot(c,i).items() if k in DOCTOR_SLOT_FIELDS} for i in ids]
 
