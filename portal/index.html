@@ -100,6 +100,11 @@ button.save[aria-pressed=true]{background:var(--surface);color:var(--brand);bord
 .roster-profile{display:grid;gap:8px;flex:1 1 100%;width:100%;padding-top:12px;border-top:1px solid var(--line)}
 #roster .item{flex-wrap:wrap}
 #roster .item>div:first-child{flex:1 1 240px}
+.clinic-settings{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.clinic-settings summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}
+.clinic-settings fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.clinic-settings fieldset label{display:inline-flex;align-items:center;gap:4px;min-height:44px}
+.clinic-settings textarea{width:100%;min-height:70px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .roster-profile textarea{width:100%;min-height:70px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:600}
 .chip.brand{background:var(--brand-soft);color:var(--brand)}
@@ -423,7 +428,7 @@ async function req(ctx,path,method='GET',body){
   return v;
 }
 function clearWorkspace(text){
-  timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
+  clinicDraft=null;timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
@@ -744,7 +749,7 @@ function modeText(h){return h.booking_mode==='request'
   ?'Bookings are requests: the hospital answers within '+plural(h.confirm_window_hours,'hour','hours')+' (or before the appointment)'
   :'Open times are confirmed as soon as you book'}
 function submittedText(b){return b.state==='confirmed'?'Booked. Your appointment is confirmed.'
-  :'Request sent. The hospital will answer by '+when(b.expires)+'. If it does not, the time is released and you can book another.'}
+  :'Request sent. The hospital will answer by '+when(b.expires)+'. Do not travel until it is confirmed. If the hospital does not answer, the time is released and you can book another.'}
 // One click books: hold (the key is kept until the server answers, so a lost reply is retried safely), then submit.
 // The held booking's id is kept until submit gets a server answer, so clicking again after a lost submit reply
 // finishes the same booking (submit is idempotent) instead of trying to hold the time a second time (Codex #108).
@@ -789,7 +794,7 @@ function bookingRow(ctx,item,slots){
   if(staff&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n)}
   const cd=countdown(ctx,item);if(cd)left.append(cd);
   if(item.attendance){let v=el('p',(patient?VISIT_PATIENT:VISIT)[item.attendance]||item.attendance);v.className=item.attendance==='no_show'?'state-ended':'state-confirmed';left.append(v)}
-  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'));
+  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'+(patient?' Do not travel until it is confirmed.':'')));
   let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
   row.append(left);
   let ops=el('div','');ops.className='ops';
@@ -995,6 +1000,25 @@ function ticketLine(t){
   const st=el('p',status+(live?'. Now serving: '+(t.now_serving??'not started yet')+'. Ahead of you: '+t.ahead+'.':'.'));
   return [p,st,el('p','Reference '+t.reference+' (show this at the desk)')];
 }
+// §15.1 (G2, PGH P1) before you travel. The server decides each day's answer (`travel`); these are its words.
+const dateOnly=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+new Date(epoch*1000).toLocaleDateString('en-PH',{year:'numeric',timeZone:'Asia/Manila'})};
+const TRAVEL={
+  past:'This day has passed.',
+  no_clinic:'No clinic on this day. Do not travel for this clinic.',
+  closed:'Closed by the hospital for this day: no numbers, including walk-ins. Do not travel for this clinic.',
+  full:'Full for app numbers. A few numbers are kept for walk-ins at the hospital, first come, first served; they may also run out.',
+  not_open:null,   // needs the opening time: see travelText
+  open:'Numbers are available. Get a number before you travel.'};
+function travelText(c,d){return d.travel==='not_open'?'Do not travel yet. Numbers for this day open at '+c.opens_at+' the day before.':(TRAVEL[d.travel]||'Check with the hospital before you travel.')}
+function requirementsLines(c){
+  if(!c.requirements)return [el('p','The hospital has not listed what to bring. Ask the hospital before you travel.')];
+  const out=[el('p','Bring: '+c.requirements)];
+  const dated=typeof c.requirements_updated==='number';
+  out.push(el('p',!dated?'The hospital has not dated this list. Check with the hospital before you travel.'
+    :c.requirements_stale?'Last updated by the hospital on '+dateOnly(c.requirements_updated)+', more than 90 days ago. It may have changed: check with the hospital before you travel.'
+    :'Last updated by the hospital on '+dateOnly(c.requirements_updated)+'.'));
+  return out;
+}
 function renderQueuePatient(ctx,mine,clinics){
   const box=$('queue-mine');box.replaceChildren(el('h3','My numbers'));
   const live=mine.filter(t=>t.state==='waiting'||t.state==='called');
@@ -1010,23 +1034,48 @@ function renderQueuePatient(ctx,mine,clinics){
   for(const {c,days} of byId.values()){
     const item=el('div','');item.className='card';
     item.append(el('h4',c.name+' · '+c.hospital));
-    if(c.requirements)item.append(el('p','Bring: '+c.requirements));
+    item.append(el('h5','Before you travel'),...requirementsLines(c));
     for(const d of days){
       const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
-      let note;
-      if(!d.runs)note='No clinic on this day.';
-      else if(have)note='You have a number for this day.';
-      else if(d.closed||d.full)note='Full for this day. Some numbers are kept for walk-ins at the hospital.';
-      else if(!d.numbers_open)note='Numbers open at '+c.opens_at+' the day before.';
+      const note=have?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
       const row=el('p',dayLabel(d.date)+': ');
-      if(note)row.append(el('span',note));
-      else row.append(action(ctx,'Get a number',async()=>{
+      row.append(el('span',note));
+      if(!have&&d.travel==='open')row.append(action(ctx,'Get a number',async()=>{
         const t=await issueOnce('app',c.id,d.date,key=>req(ctx,'/queue/tickets','POST',{clinic_id:c.id,date:d.date,idempotency_key:key}));
         return 'Your number is '+t.ticket_no+' for '+c.name+', '+dayLabel(t.date)+'. Reference '+t.reference+'.'},false,'Get a number for '+c.name+', '+dayLabel(d.date)));
       item.append(row);
     }
     list.append(item);
   }
+}
+// §15.1: the desk keeps each clinic's days, numbers and requirements. Patients see the date the requirements last changed.
+const WEEKDAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+// Unsaved edits survive the desk's 20-second refresh, which rebuilds this form when the queue changes (Codex #111).
+// Kept per signed-in persona and clinic; cleared on save, sign-out or another persona.
+let clinicDraft=null;
+function clinicSettings(ctx,c){
+  const d=clinicDraft&&clinicDraft.persona===ctx.persona&&clinicDraft.id===c.id?clinicDraft:null;
+  const f=el('details','');f.className='clinic-settings';if(d&&d.open)f.open=true;
+  f.append(el('summary','Clinic settings and what to bring'));
+  const days=WEEKDAYS.map((n,i)=>{const b=input('checkbox','',{'aria-label':'Runs on '+n});b.checked=d?d.weekdays.includes(i+1):c.weekdays.includes(i+1);return [b,n]});
+  const dayBox=el('fieldset','');dayBox.append(el('legend','Days the clinic runs'));
+  for(const [b,n] of days){const l=el('label','');l.append(b,el('span',n));dayBox.append(l)}
+  const cap=input('number',d?d.capacity:String(c.capacity),{min:'1',max:'500'}),res=input('number',d?d.reserve:String(c.walk_in_reserve),{min:'0',max:'500'});
+  const opens=input('time',d?d.opens:c.opens_at);
+  const reqs=el('textarea','');reqs.value=d?d.reqs:(c.requirements||'');reqs.setAttribute('maxlength','600');
+  const keep=()=>{clinicDraft={persona:ctx.persona,id:c.id,open:!!f.open,weekdays:days.map(([b],i)=>b.checked?i+1:0).filter(Boolean),
+    capacity:cap.value,reserve:res.value,opens:opens.value,reqs:reqs.value}};
+  for(const x of [cap,res,opens,reqs,...days.map(([b])=>b)])x.oninput=x.onchange=keep;
+  f.ontoggle=()=>{if(clinicDraft&&clinicDraft.id===c.id)clinicDraft.open=!!f.open;else if(f.open)keep()};
+  if(d&&d.open&&d.reqs!==(c.requirements||''))f.append(el('p','You have unsaved changes below.'));
+  f.append(dayBox,field('Numbers per day',cap),field('Kept for walk-ins',res),field('Numbers open the day before at',opens),
+    field('What to bring (shown to patients with the date you last changed it)',reqs),
+    el('p',typeof c.requirements_updated==='number'?'What to bring was last changed on '+dateOnly(c.requirements_updated)+(c.requirements_stale?': more than 90 days ago, so patients are told to check with you.':'.'):'What to bring has no date yet.'),
+    action(ctx,'Save clinic settings',async()=>{
+      await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id),'PUT',{name:c.name,weekdays:days.map(([b],i)=>b.checked?i+1:0).filter(Boolean),
+        capacity:Number(cap.value),walk_in_reserve:Number(res.value),opens_at:opens.value,requirements:reqs.value});
+      clinicDraft=null;return 'Saved. Patients see the new settings now.'}));
+  return f;
 }
 function renderQueueDesk(ctx,clinics,q){
   const box=$('queue-mine');box.replaceChildren();
@@ -1042,7 +1091,7 @@ function renderQueueDesk(ctx,clinics,q){
     const t=await issueOnce('walk_in',c.id,c.date,key=>req(ctx,'/staff/queue/walk_in','POST',{clinic_id:c.id,date:c.date,idempotency_key:key}));
     return 'Walk-in number '+t.ticket_no+'. Write it down for the patient (reference '+t.reference+').'},!c.runs||c.closed||q.walk_in_room<=0));
   ops.append(action(ctx,'Close numbers for this day',async()=>{await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/close?date='+c.date,'POST');return 'Closed. Patients now see "Full" for '+dayLabel(c.date)+'.'},c.closed||!c.runs));
-  box.append(ops);
+  box.append(ops,clinicSettings(ctx,c));
   const list=$('queue-clinics');list.replaceChildren(el('h3','Numbers for '+dayLabel(c.date)));
   if(!q.tickets.length)list.append(el('p','No numbers yet for this day.'));
   const ACT={waiting:[['call','Call'],['cancel','Cancel']],called:[['done','Seen'],['no_show','Absent']]};

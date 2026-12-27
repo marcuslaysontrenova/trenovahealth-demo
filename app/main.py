@@ -116,7 +116,7 @@ def init():
                 s.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'local'")
             migrate_bookings(s)
             migrate_confirm_mode(s)
-            migrate_attendance(s)
+            migrate_attendance(s); migrate_clinic_requirements(s)
             migrate_slots(s)
             for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
                 if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
@@ -130,8 +130,8 @@ def init():
             migrate_booking_appointments(s)
             migrate_profiles(s)
             for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
-                s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by) "
-                          "VALUES(?,?,?,?,?,?,?,?,?,'seed')",row+(now,))
+                s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
+                          "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,'seed',?,'seed')",row+(now,now))
     finally: c.close()
 def physician_id(name):
     """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
@@ -1194,6 +1194,27 @@ SEED_CLINICS=[
    "Sample requirements for this demo: one valid ID, and your previous prescriptions if any."),
 ]
 QUEUE_MAX_ACTIVE=2          # §15: active tickets per patient across all clinics (today and later)
+# §15.1 (G2, PGH P1) before you travel: requirements carry the date the hospital last changed them, and each day one
+# travel answer decided here, so every screen says the same thing.
+REQUIREMENTS_STALE_DAYS=90
+TRAVEL=("past","no_clinic","closed","full","not_open","open")
+def migrate_clinic_requirements(c):
+    """§15.1, idempotent: when the requirements text last changed, and by whom (internal). Backfilled from `updated`."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(opd_clinics)")}
+    if "requirements_updated" not in cols:
+        c.execute("ALTER TABLE opd_clinics ADD COLUMN requirements_updated REAL")
+        c.execute("UPDATE opd_clinics SET requirements_updated=updated")
+    if "requirements_updated_by" not in cols:
+        c.execute("ALTER TABLE opd_clinics ADD COLUMN requirements_updated_by TEXT")
+        c.execute("UPDATE opd_clinics SET requirements_updated_by=updated_by")
+def travel_answer(cl,day,closed,app_left,now=None):
+    """§15.1: the one travel rule. Order matters: a day that has passed or has no clinic says so before anything else."""
+    if day<manila_today(now): return "past"
+    if not clinic_runs(cl,day): return "no_clinic"
+    if closed: return "closed"            # closed by staff: no numbers at all, walk-ins included
+    if app_left<=0: return "full"         # full for the app; walk-in numbers may remain at the desk
+    if not numbers_open(cl,day,now): return "not_open"
+    return "open"
 def manila_today(now=None): return datetime.fromtimestamp(now if now is not None else time.time(),MANILA).date()
 def parse_day(text):
     try: return datetime.strptime(text,"%Y-%m-%d").date()
@@ -1222,11 +1243,15 @@ def now_serving(c,clinic_id,day):
 def clinic_view(c,cl,day=None):
     d={"id":cl["id"],"hospital_id":cl["hospital_id"],"name":cl["name"],"weekdays":[int(x) for x in cl["weekdays"].split(",")],
        "capacity":cl["capacity"],"walk_in_reserve":cl["walk_in_reserve"],"opens_at":cl["opens_at"],"requirements":cl["requirements"]}
+    ru=cl["requirements_updated"] if "requirements_updated" in cl.keys() else None
+    d["requirements_updated"]=ru
+    d["requirements_stale"]=ru is None or not cl["requirements"] or time.time()-ru>REQUIREMENTS_STALE_DAYS*86400
     if day is not None:
         a,w=queue_counts(c,cl["id"],day.isoformat())
         runs=clinic_runs(cl,day); closed=day_closed(c,cl["id"],day.isoformat())
         d.update({"date":day.isoformat(),"runs":runs,"numbers_open":runs and numbers_open(cl,day),
-                  "full":(not runs) or closed or app_room(cl,a,w)<=0,"closed":closed})
+                  "full":(not runs) or closed or app_room(cl,a,w)<=0,"closed":closed,
+                  "travel":travel_answer(cl,day,closed,app_room(cl,a,w))})
     return d
 def get_clinic(c,clinic_id):
     cl=c.execute("SELECT * FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
@@ -1346,11 +1371,18 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
                 a,w=queue_counts(c,clinic_id,r["day"]); need=a+max(body.walk_in_reserve,w)
                 if body.capacity<need: fail(409,f"Numbers are already issued for {r['day']}: capacity must be at least {need} with this walk-in reserve")
         days=",".join(str(d) for d in sorted(set(body.weekdays)))
+        req_text=body.requirements.strip(); now=time.time()
+        old_req=c.execute("SELECT requirements,requirements_updated,requirements_updated_by FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
+        # §15.1: the requirements date moves only when the text changes, so a capacity edit never makes old
+        # requirements look freshly confirmed.
+        req_at,req_by=(old_req["requirements_updated"],old_req["requirements_updated_by"]) if old_req and old_req["requirements"]==req_text else (now,actor)
         c.execute("INSERT INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?) "
                   "ON CONFLICT(id) DO UPDATE SET name=excluded.name,weekdays=excluded.weekdays,capacity=excluded.capacity,walk_in_reserve=excluded.walk_in_reserve,"
                   "opens_at=excluded.opens_at,requirements=excluded.requirements,updated=excluded.updated,updated_by=excluded.updated_by",
-                  (clinic_id,tenant,name,days,body.capacity,body.walk_in_reserve,body.opens_at,body.requirements.strip(),time.time(),actor))
+                  (clinic_id,tenant,name,days,body.capacity,body.walk_in_reserve,body.opens_at,req_text,now,actor))
+        c.execute("UPDATE opd_clinics SET requirements_updated=?,requirements_updated_by=? WHERE id=?",(req_at,req_by,clinic_id))
         audit(c,actor,"clinic_upsert",clinic_id)
+        if not old_req or old_req["requirements"]!=req_text: audit(c,actor,"clinic_requirements_changed",clinic_id)
         if not ex: response.status_code=201
         return clinic_view(c,get_clinic(c,clinic_id),manila_today())
 @app.get("/staff/queue")
