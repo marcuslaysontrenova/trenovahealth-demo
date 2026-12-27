@@ -1,5 +1,5 @@
 """Local-only synthetic-data booking starter. Never expose this demo to the internet."""
-import contextvars, hashlib, hmac, json, os, re, secrets, sqlite3, time, uuid
+import contextvars, hashlib, hmac, json, os, re, secrets, sqlite3, sys, time, uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -7,6 +7,7 @@ from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request, Res
 from fastapi import Path as PathParam
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from app import channels, hosted, jobs   # §17 hosted mode (G6)
 # A01: one database per checkout, wherever the server is started from (was relative to the working directory).
 REPO_ROOT=Path(__file__).resolve().parent.parent
 DB=Path(os.environ.get("TRENOVAHEALTH_DEMO_DB") or REPO_ROOT/"demo.sqlite3")
@@ -76,6 +77,7 @@ def tx():
         c.execute("ROLLBACK"); raise
     finally: c.close()
 def init():
+    hosted.require_safe(sys.modules[__name__])   # §17.1: an unsafe hosted configuration serves nothing
     c=connect()
     try:
         c.executescript("""
@@ -142,6 +144,7 @@ def init():
             migrate_booking_appointments(s)
             migrate_profiles(s)
             migrate_schedules(s)   # §9.7–9.8 (G9): templates, withdrawn times, cancelled days
+            migrate_hosted(s)   # §17: job runs and the channel log
             for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
                 s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
                           "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,'seed',?,'seed')",row+(now,now))
@@ -449,6 +452,7 @@ def rowdict(row): return {k:v for k,v in dict(row).items() if k not in INTERNAL_
 @asynccontextmanager
 async def lifespan(app):
     # A01: migrate and seed at startup, so a broken schema stops the server instead of failing a later click.
+    hosted.configure(sys.modules[__name__])   # §17.1: refuse an unsafe hosted start; point DB at the hosted file
     init()
     yield
 app=FastAPI(title="TrenovaHealth Local Demonstrator",description="Synthetic only. Not clinical or production ready.",lifespan=lifespan)
@@ -1166,19 +1170,28 @@ def list_messages(id=Depends(identity)):
         expire(c)   # a lazily reaped hold may open a time; its offers belong in this answer
         rows=c.execute("SELECT id,kind,body,channel,created,booking_id,waitlist_id,slot_id FROM outbox WHERE recipient=? ORDER BY created DESC,id DESC",(actor,)).fetchall()
         return [dict(r) for r in rows]
+def queue_reminders(c,tenant,now=None):
+    """§12.9: queue a reminder for each confirmed appointment of this hospital in the next 24 h, once per booking.
+    Shared by the staff button and the periodic job (§17.3). Returns (created, skipped duplicates)."""
+    now=now if now is not None else time.time(); created=skipped=0
+    # §4: a booking keeps the appointment it was made for, so the window and the text use its own time (appt_starts_at),
+    # falling back to the slot's start only for a booking without one (lead decision on #118).
+    appt="COALESCE(b.appt_starts_at,v.starts_at)"
+    rows=c.execute("SELECT b.id bid,b.patient_id,v.*,"+appt+" appt_at FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
+                   "WHERE b.state='confirmed' AND v.hospital_id=? AND "+upcoming_sql(appt)+" AND "+appt+"<=? ORDER BY appt_at,b.id",
+                   (tenant,now,now+REMINDER_WINDOW)).fetchall()
+    for r in rows:
+        when=time_label({"starts_at":r["appt_at"],"start_label":r["start_label"]})
+        body=(f"Reminder: your appointment with {r['dname']} at {r['hospital_name']} is on {when}. "
+              "To cancel, use the booking page.")
+        if simulate_message(c,r["patient_id"],"reminder_24h",f"reminder24:{r['bid']}",body,booking=r["bid"],slot=r["id"]): created+=1
+        else: skipped+=1
+    return created,skipped
 @app.post("/reminders/simulate")
 def simulate_reminders(id=Depends(identity)):
     actor,tenant=staff_only(id); init()
     with booking_operation() as c:
-        now=time.time(); created=skipped=0
-        rows=c.execute("SELECT b.id bid,b.patient_id,v.* FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
-                       "WHERE b.state='confirmed' AND v.hospital_id=? AND "+upcoming_sql("v.starts_at")+" AND v.starts_at<=? ORDER BY v.starts_at,b.id",
-                       (tenant,now,now+REMINDER_WINDOW)).fetchall()
-        for r in rows:
-            body=(f"Reminder: your appointment with {r['dname']} at {r['hospital_name']} is on {time_label(r)}. "
-                  "To cancel, use the booking page.")
-            if simulate_message(c,r["patient_id"],"reminder_24h",f"reminder24:{r['bid']}",body,booking=r["bid"],slot=r["id"]): created+=1
-            else: skipped+=1
+        created,skipped=queue_reminders(c,tenant)
         audit(c,actor,"reminder_simulated",f"{tenant}:created={created},skipped={skipped}")
         return {"created":created,"skipped_duplicates":skipped}
 # ---- Sessions (contract §2.2–2.4, A13, #37)
@@ -1996,6 +2009,40 @@ def doctor_schedule(id=Depends(identity)):
                                          (actor,tenant,today))]
         return [{k:v for k,v in staff_slot(c,i).items() if k in DOCTOR_SLOT_FIELDS} for i in ids]
 
+# ---- §17 Hosted mode (G6) ----
+# Configuration in app/hosted.py, jobs in app/jobs.py, channels in app/channels.py; only the routes live here.
+def migrate_hosted(c):
+    jobs.migrate(c); channels.migrate(c)
+def db_writable():
+    """§17.5: a real write, rolled back. False on any database error (the text is never returned)."""
+    try:
+        c=connect()
+    except sqlite3.Error: return False
+    try:
+        c.execute("BEGIN IMMEDIATE"); c.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES('healthz_probe','1')"); c.execute("ROLLBACK")
+        return True
+    except sqlite3.Error: return False
+    finally: c.close()
+@app.get("/healthz")
+def healthz():
+    """§17.5: public, no data: the mode, whether the database can be written, and when the jobs last ran."""
+    try:
+        m=hosted.mode(); init()
+    except (hosted.HostedConfigError,sqlite3.Error):
+        return JSONResponse(status_code=503,content={"status":"unavailable","mode":None,"db_writable":False,"last_job_run":None})
+    c=connect()
+    try: last=jobs.last_run(c)
+    finally: c.close()
+    ok=db_writable()
+    body={"status":"ok" if ok else "unavailable","mode":m,"db_writable":ok,"last_job_run":last}
+    return body if ok else JSONResponse(status_code=503,content=body)
+@app.get("/admin/jobs/status")
+def jobs_status(id=Depends(identity)):
+    """§17.3: the admin's own hospital only; counts and switches, no patient data."""
+    actor,tenant=admin_only(id); init()
+    c=connect()
+    try: return jobs.hospital_status(c,tenant)
+    finally: c.close()
 # ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
 SEED_CLINICS=[
   ("opd-north-cardio","north","Cardiology OPD","1,2,3,4,5,6",20,5,"00:00",
