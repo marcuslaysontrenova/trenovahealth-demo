@@ -62,6 +62,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .account{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
 .account .toolbar{padding:10px 12px;box-shadow:none;align-items:center}
 .account .toolbar label{flex-direction:row;align-items:center;gap:8px}
+/* §2.8 accounts (G5b) */
+.acct-panel{flex-basis:100%;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px 14px}
+.acct-panel>summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}
+.acct-forms{display:flex;flex-wrap:wrap;gap:12px;padding:0 0 12px}
+.acct-form{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:end;flex:1 1 300px;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.acct-form h4{flex-basis:100%;margin:0;font-size:15px}
+.acct-form p{flex-basis:100%;margin:0;color:var(--muted);font-size:13.5px}
+#pw-form{flex-basis:100%;background:var(--surface)}
+.staff-account{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;justify-content:space-between}
 #who{margin:0;color:var(--muted);font-size:14px}
 #msg{margin:8px 0;padding:0;font-weight:600;color:var(--ok)}
 #msg:not(:empty){padding:10px 14px;background:var(--ok-bg);border-radius:10px}
@@ -337,13 +346,20 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 </section>
 <p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
 <div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
-<p id="who" role="status" aria-live="polite">Not signed in.</p></div>
+<p id="who" role="status" aria-live="polite">Not signed in.</p>
+<details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
+<form id="acct-form" class="acct-form" novalidate><h4>Your account</h4><p id="acct-note">Your mobile number (patients) or the username your hospital gave you (staff).</p><label>Mobile number or username<input id="acct-login" autocomplete="username" maxlength="60" autocapitalize="none" spellcheck="false"></label><label>Password<input id="acct-password" type="password" autocomplete="current-password" maxlength="200"></label><button id="acct-signin" type="submit">Sign in with account</button></form>
+<form id="register-form" class="acct-form" novalidate><h4>New patient? Create an account</h4><p id="register-note">For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.</p><label>Full name<input id="reg-name" autocomplete="name" maxlength="80"></label><label>Mobile number<input id="reg-phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="0917 123 4567"></label><label>Password (10 or more characters)<input id="reg-password" type="password" autocomplete="new-password" maxlength="200"></label><button id="reg-submit" type="submit">Create account</button></form>
+</div></details>
+<form id="pw-form" class="acct-form" novalidate hidden><h4 id="pw-h">Change your password</h4><p id="pw-note">Other devices signed in to this account are signed out.</p><label>Current password<input id="pw-current" type="password" autocomplete="current-password" maxlength="200"></label><label>New password (10 or more characters)<input id="pw-new" type="password" autocomplete="new-password" maxlength="200"></label><button id="pw-submit" type="submit">Change password</button></form>
+</div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
+<section id="accounts-section" aria-labelledby="accounts-h" hidden><div class="sec-h"><div><h2 id="accounts-h">Staff accounts</h2><p class="sub">Sign-in accounts for your hospital's scheduling staff. Patients' accounts are never shown here.</p></div></div><div id="staff-add" class="form"></div><div id="staff-accounts"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
 <section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
@@ -376,8 +392,7 @@ let savedSeq=0;               // only the latest saved-list request may draw it 
 let profileSeq=0;             // only the latest profile request may draw the panel (Codex P2 on #88)           // save toggles on screen, relabelled when the list arrives
 const expiryRefreshed=new Set(); // one refresh per expired hold, even if the client clock runs ahead of the server
 let expiryCheck=new Set();         // holds whose countdown ended: the next render reports what the server says happened
-const role=p=>p.split('-')[0];
-const tenant=p=>p.split('-')[1];
+// §2.8: the role and hospital come from the session, never from the persona string (an account's key is acct:<id>).
 /* ---- Identity (contract §2, #59; A13): the session cookie is the only identity the page sends ---- */
 // Two front doors (owner, 25 Dec; DA-107). Patients use the patient site. Hospital admins and scheduling staff (or a
 // doctor's secretary) keep the listing inside the hospital portal at .../portal/. The server enforces every role
@@ -404,9 +419,10 @@ function setSurface(s,push){
   if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'staff-north':'patient-a';
 }
 let homeOpen=false;
-let pendingSignIn=null;   // {seq, persona} while a sign-in is in flight (Codex, #95: a door change must cancel it)    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
+let pendingSignIn=null;   // {seq, role} while a sign-in is in flight (Codex, #95: a door change must cancel it)    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
 let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
+let demoPersonas=true, registrationOpen=true;   // from GET /health (§2.8, DA-152)
 let signinSeq=0, signinChain=Promise.resolve();
 const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin'};
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
@@ -427,12 +443,14 @@ async function req(ctx,path,method='GET',body){
   if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.'),{status});
   return v;
 }
+function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new'])$(id).value=''}
 function clearWorkspace(text){
+  clearPasswords();   // Codex #113: typed passwords never outlive the identity they were typed for (sign-out, switch, sign-in)
   clinicDraft=null;timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
-  $('roster-section').hidden=true;$('schedule-section').hidden=true;
+  $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
@@ -446,32 +464,93 @@ function showWho(){
   $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':'My bookings';
   $('book-h').textContent=r==='staff'?'Bookings to confirm':'Bookings';
   $('book-sub').textContent=r==='staff'?'Holds and appointments at your hospital. You see the time, never who the patient is.':'Your holds and appointments, soonest first.';
+  accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
-  $('who').textContent='Signed in as '+(PERSONA_NAMES[session.persona]||session.persona)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
+  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
 function signedOut(text){
   ++generation;session=null;showWho();clearWorkspace('Sign in to see this.');message(text,true);
 }
 function signIn(persona){
-  // Sign-ins run one at a time, and only the latest one asked for is sent, so the cookie always
-  // belongs to the persona last chosen (a slow earlier sign-in can never win the race).
-  const seq=++signinSeq;homeOpen=false;pendingSignIn={seq,persona};
-  ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
   const passcode=authMode==='hosted'?$('passcode').value:undefined;
+  return startSignIn('/session',passcode===undefined?{persona}:{persona,passcode},persona.split('-')[0],'');
+}
+// §2.8: one ordered lifecycle for every way in (persona, account, new account). Sign-ins run one at a time and only
+// the latest one asked for is sent, so the cookie always belongs to the last choice (a slow earlier one never wins).
+// `role` is known in advance only for a persona; an account's role is learnt from the reply.
+function startSignIn(path,body,role,done){
+  const seq=++signinSeq;homeOpen=false;pendingSignIn={seq,role};
+  ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
   signinChain=signinChain.then(async()=>{
     if(seq!==signinSeq)return;
-    const {ok,v}=await call('/session','POST',passcode===undefined?{persona}:{persona,passcode});
+    const {ok,v}=await call(path,'POST',body);
     if(pendingSignIn&&pendingSignIn.seq===seq)pendingSignIn=null;
     if(seq!==signinSeq)return;
-    $('passcode').value='';
+    clearPasswords();   // never left in the page
     if(!ok){signedOut(typeof v.detail==='string'?v.detail:'Sign-in failed.');return}
-    session=v;$('persona').value=v.persona;showWho();
-    refresh('');   // not awaited: a slow load for one persona must never hold up the next sign-in
+    if(path==='/accounts')$('reg-name').value=$('reg-phone').value='';
+    adopt(v,done);
   }).catch(()=>{if(seq===signinSeq)signedOut('Sign-in failed. Check the connection and try again.')});
   return signinChain;
 }
+function adopt(v,done=''){
+  session=v;if(PERSONA_NAMES[v.persona])$('persona').value=v.persona;
+  if(v.account){$('acct-login').value='';$('acct-panel').open=false}
+  showWho();
+  refresh(done);   // not awaited: a slow load for one sign-in must never hold up the next
+}
+// The account forms: sign in, create a patient account (patient door, when open) and change a password.
+function accountForms(){
+  const acct=!!(session&&session.account), forced=!!(acct&&session.must_change_password);
+  $('register-form').hidden=surface==='portal'||!registrationOpen;
+  // DA-153: on the demo (local mode, including the public demo site) nothing is real, so nobody should type real details.
+  $('register-note').textContent=authMode==='local'
+    ?'Demo only: use a made-up name and number. Everything stays in this demo; nothing is sent to the number.'
+    :'For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.';
+  $('acct-panel').hidden=!!session&&acct;   // signed in with an account: the panel is for someone else, so out of the way
+  $('acct-summary').textContent=surface==='portal'?'Sign in with your staff account':registrationOpen?'Sign in or create an account':'Sign in with your account';
+  $('pw-form').hidden=!acct;
+  $('pw-h').textContent=forced?'Set your own password to continue':'Change your password';
+  $('pw-note').textContent=forced?'Your hospital gave you a temporary password. Choose your own before you continue; only you should know it.':'Other devices signed in to this account are signed out.';
+  const personas=demoPersonas;   // DA-152: a hosted site without the demo passcode has no personas at all
+  $('persona').disabled=!personas;$('signin').hidden=!personas;$('persona-l').hidden=!personas;$('persona').hidden=!personas;
+}
+function signInPrompt(){return demoPersonas?'Enter the demo passcode and choose Sign in, or sign in with your account.':'Sign in with your account.'}
+$('acct-form').onsubmit=e=>{
+  if(e&&e.preventDefault)e.preventDefault();
+  const login=$('acct-login').value.trim(),password=$('acct-password').value;
+  if(!login||!password){message('Enter your mobile number or username, and your password.',true);return}
+  focus=null;return startSignIn('/session',{login,password},null,'');
+};
+$('register-form').onsubmit=e=>{
+  if(e&&e.preventDefault)e.preventDefault();
+  const name=$('reg-name').value.trim(),phone=$('reg-phone').value.trim(),password=$('reg-password').value;
+  if(!name||!phone){message('Enter your full name and mobile number.',true);return}
+  if(password.length<10){message('Choose a password of 10 or more characters.',true);return}
+  focus=null;return startSignIn('/accounts',{name,phone,password},'patient','Account created. You are signed in.');
+};
+$('pw-form').onsubmit=async e=>{
+  if(e&&e.preventDefault)e.preventDefault();
+  if(!session||!session.account)return;
+  const seq=signinSeq,who=session.persona,current_=$('pw-current').value,next=$('pw-new').value;
+  if(next.length<10){message('Choose a new password of 10 or more characters.',true);return}
+  $('pw-current').value=$('pw-new').value='';   // taken; cleared now, so no outcome (late, failed or stale) leaves them
+  $('pw-submit').disabled=true;
+  try{
+    const {status,ok,v}=await call('/account/password','POST',{current:current_,new:next},who);
+    if(seq!==signinSeq||!session||session.persona!==who)return;   // signed out or switched meanwhile
+    if(status===401){signedOut('Signed out — sign in again.');return}
+    if(!ok){message(typeof v.detail==='string'?v.detail:'The password was not changed.',true);return}
+    const s=await call('/session');
+    if(seq!==signinSeq)return;
+    // Another tab may have signed this browser in as someone else meanwhile: never adopt that here (Codex #113).
+    if(!s.ok||s.v.persona!==who){signedOut('Password changed. This browser is now signed in differently — sign in again.');return}
+    adopt(s.v,'Password changed. Other devices signed in to this account were signed out.');
+  }catch(err){if(seq===signinSeq)message('The password was not changed. Check the connection and try again.',true)}
+  finally{$('pw-submit').disabled=false}
+};
 function signOut(){
   // Same ordered lifecycle as sign-in: the old workspace is gone at once, and a later sign-in waits
   // for this DELETE, so a slow sign-out can never undo it.
@@ -597,12 +676,12 @@ async function openProfile(ctx,hospital_id,pid,quiet=false){
   if(!p.open_times.length)times.append(el('p','No open appointments listed.'));
   for(const t of p.open_times){
     const label=t.time_label+(t.fee_php==null?'':' · ₱'+t.fee_php);
-    times.append(role(ctx.persona)==='patient'
+    times.append(ctx.role==='patient'
       ?action(ctx,label,()=>book(ctx,t.slot_id),false,label+', book with '+p.name)
       :el('span',label));
   }
   const acts=el('div','');acts.className='acts';
-  if(role(ctx.persona)==='patient')acts.append(saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital));
+  if(ctx.role==='patient')acts.append(saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital));
   let close=el('button','Close profile');close.className='secondary';close.onclick=()=>{++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null};
   acts.append(close);
   $('profile').replaceChildren(wrap('head',a,who),about,dl,el('h4','Open times'),times,
@@ -636,7 +715,7 @@ function renderDirectory(ctx,hospitals,physicians){
     let v=el('button','View profile');v.className='secondary';v.setAttribute('aria-label','View profile of '+p.name+' at '+p.hospital);
     v.onclick=()=>{if(current(ctx))openProfile(ctx,p.hospital_id,p.id)};
     b.parentNode?b.parentNode.append(v):c.append(v);
-    if(role(ctx.persona)==='patient'){
+    if(ctx.role==='patient'){
       const sv=saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);   // §12.3: a waitlist is per doctor at a hospital, never a reservation
       let w=action(ctx,'Notify me when a time opens',async()=>{
         const e=await req(ctx,'/waitlist','POST',{hospital_id:p.hospital_id,physician_id:p.id,idempotency_key:crypto.randomUUID()});
@@ -711,7 +790,7 @@ function renderSlotList(ctx,slots){
     let st=el('span',AVAIL[s.availability]||s.availability);st.className='avail '+s.availability;
     left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
     row.append(t,left);
-    if(role(ctx.persona)==='patient')row.append(wrap('ops',action(ctx,'Book this time',()=>book(ctx,s.id),s.availability!=='available','Book this time with '+s.physician+', '+s.time_label)));
+    if(ctx.role==='patient')row.append(wrap('ops',action(ctx,'Book this time',()=>book(ctx,s.id),s.availability!=='available','Book this time with '+s.physician+', '+s.time_label)));
     $('slots').append(row);
   }
 }
@@ -782,7 +861,7 @@ function paint(t){
 if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(current(t.ctx))paint(t)},1000);
 const LIVE=['held','requested','confirmed'];
 function bookingRow(ctx,item,slots){
-  const patient=role(ctx.persona)==='patient', staff=role(ctx.persona)==='staff';
+  const patient=ctx.role==='patient', staff=ctx.role==='staff';
   let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
   let st=el('p',(staff&&STAFF_STATE[item.state])||STATE[item.state]||item.state);
@@ -821,7 +900,7 @@ function bookingRow(ctx,item,slots){
 const bySoonest=(a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at))||a.id.localeCompare(b.id);
 function renderBookings(ctx,bookings,slots){
   $('bookings').replaceChildren();
-  if(role(ctx.persona)!=='patient'){   // staff keep one list, newest first (§4 order)
+  if(ctx.role!=='patient'){   // staff keep one list, newest first (§4 order)
     if(!bookings.length)$('bookings').append(el('p','No bookings for this persona.'));
     for(const item of bookings)$('bookings').append(bookingRow(ctx,item,slots));
     return;
@@ -882,7 +961,7 @@ function renderSchedule(ctx,schedule,doctors){
 async function loadSchedule(ctx){
   $('schedule').replaceChildren(el('p','Loading schedule…'));$('schedule-form').replaceChildren();
   try{
-    const [schedule,doctors]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/hospitals/'+tenant(ctx.persona)+'/physicians')]);
+    const [schedule,doctors]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/hospitals/'+ctx.tenant+'/physicians')]);
     if(current(ctx))renderSchedule(ctx,schedule,doctors);
   }catch(e){if(current(ctx))$('schedule').replaceChildren(el('p','The schedule could not be loaded.'))}
 }
@@ -947,7 +1026,7 @@ async function issueOnce(kind,clinicId,date,send){
 }   // the clinic the desk is looking at; kept across refreshes for the same person only
 function queueNotice(text){$('queue-notice').replaceChildren(el('span',text))}
 async function loadQueue(ctx,quiet=false){
-  const r=role(ctx.persona);
+  const r=ctx.role;
   queueCtx=ctx;
   // Every load takes a number; a reply that is not from the latest load is stale and is dropped (Codex #106).
   const seq=++queueSeq,latest=()=>seq===queueSeq&&current(ctx);
@@ -964,7 +1043,7 @@ async function loadQueue(ctx,quiet=false){
     }else if(r==='staff'){
       $('queue-sub').textContent='Your hospital\'s OPD desk: numbers, walk-ins and "now serving".';
       queueNotice('You see numbers and references only, never who holds a number. Check a patient in by the reference they show. Walk-in numbers store no name: write the number down for the patient.');
-      const clinics=await req(ctx,'/hospitals/'+tenant(ctx.persona)+'/clinics');
+      const clinics=await req(ctx,'/hospitals/'+ctx.tenant+'/clinics');
       if(!latest())return;
       if(!clinics.length){$('queue-mine').replaceChildren(el('p','No OPD clinics are set up for your hospital yet.'));return}
       if(!queueClinic||queueClinic.persona!==ctx.persona||!clinics.some(c=>c.id===queueClinic.id))queueClinic={persona:ctx.persona,id:clinics[0].id,date:manilaDay()};
@@ -1156,6 +1235,41 @@ function bookingSettings(ctx,cfg){
     action(ctx,'Save booking settings',async()=>{await req(ctx,'/admin/booking-settings','PUT',{mode:mode.value,confirm_window_hours:Number(hours.value)});
       return 'Saved. New bookings follow this setting.'}));
 }
+/* ---- Staff accounts (contract §2.8; G5b) ---- */
+function renderStaffAccounts(ctx,rows){
+  const f=$('staff-add');f.replaceChildren();
+  const name=input('text','',{maxlength:'80',autocomplete:'off'}),login=input('text','',{maxlength:'40',autocomplete:'off',autocapitalize:'none',spellcheck:'false'}),
+    pw=input('password','',{maxlength:'200',autocomplete:'new-password'});
+  f.append(el('h3','Add a staff account'),
+    el('p','Give the username and temporary password to the person yourself, not by message. They must choose their own password at first sign-in.'),
+    field('Full name',name),field('Username (letters, digits, . _ -)',login),field('Temporary password (10 or more characters)',pw),
+    action(ctx,'Create account',async()=>{
+      if(!name.value.trim()||!login.value.trim())throw Error('Enter the full name and a username.');
+      const a=await req(ctx,'/admin/accounts','POST',{name:name.value,login:login.value,password:pw.value});pw.value='';
+      return 'Created '+a.name+' ('+a.login+'). They must set their own password at first sign-in.'}));
+  const list=$('staff-accounts');list.replaceChildren();
+  if(!rows.length)list.append(el('p','No staff accounts yet.'));
+  for(const a of rows){
+    const row=el('article','');row.className='item staff-account'+(a.disabled?' inactive':'');
+    const left=el('div','');
+    left.append(el('h3',a.name),el('p','Username: '+a.login),
+      el('p',a.disabled?'Disabled · cannot sign in':a.must_change_password?'Active · has not set their own password yet':'Active'));
+    const ops=el('div','');ops.className='ops';
+    ops.append(a.disabled
+      ?action(ctx,'Enable',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/enable','POST');return a.name+' can sign in again.'},false,'Enable '+a.name)
+      :action(ctx,'Disable',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/disable','POST');return a.name+' is signed out everywhere and cannot sign in.'},false,'Disable '+a.name));
+    const temp=input('password','',{maxlength:'200',autocomplete:'new-password'});temp.setAttribute('aria-label','New temporary password for '+a.name);
+    ops.append(field('New temporary password',temp),
+      action(ctx,'Reset password',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/password','POST',{password:temp.value});temp.value='';
+        return a.name+' is signed out and must set a new password at next sign-in.'},false,'Reset password for '+a.name));
+    row.append(left,ops);list.append(row);
+  }
+}
+async function loadStaffAccounts(ctx){
+  $('staff-accounts').replaceChildren(el('p','Loading staff accounts…'));$('staff-add').replaceChildren();
+  try{const rows=await req(ctx,'/admin/accounts');if(current(ctx))renderStaffAccounts(ctx,rows)}
+  catch(e){if(current(ctx)&&!(e instanceof SignedOut))$('staff-accounts').replaceChildren(el('p',e.status===403?e.message+'.':'Staff accounts could not be loaded.'))}
+}
 async function loadRoster(ctx){
   $('roster').replaceChildren(el('p','Loading roster…'));$('roster-add').replaceChildren();
   try{
@@ -1168,8 +1282,11 @@ async function loadRoster(ctx){
 let sideLoads=[];
 async function refresh(successMessage=''){
   if(!session){clearWorkspace('Sign in to see this.');return}
-  const ctx={generation:++generation,persona:session.persona,specialty:$('specialty').value,city:$('city').value};
-  const r=role(ctx.persona);
+  if(session.must_change_password){   // §2.8: nothing else works until the temporary password is replaced
+    ++generation;clearWorkspace('Set your own password first.');$('appointments-section').hidden=$('bookings-section').hidden=true;
+    message('Set your own password to continue.',false);return}
+  const ctx={generation:++generation,persona:session.persona,role:session.role,tenant:session.tenant,specialty:$('specialty').value,city:$('city').value};
+  const r=ctx.role;
   timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   // Remove old identities, query results and controls before making network requests.
   $('slots').replaceChildren(el('p','Loading appointments…'));
@@ -1190,7 +1307,8 @@ async function refresh(successMessage=''){
   if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx),loadQueue(ctx));
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
-  if(r==='admin'){loadRoster(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
+  $('accounts-section').hidden=r!=='admin';
+  if(r==='admin'){loadRoster(ctx);loadStaffAccounts(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
     if(!current(ctx))return;
@@ -1217,7 +1335,7 @@ $('search').onclick=()=>{focus=null;refresh().then(()=>Promise.all(sideLoads)).t
 $('focus-clear').onclick=()=>{focus=null;refresh()};
 // Choosing a persona signs in as that persona. Locally that happens at once; hosted mode waits for
 // the passcode and the Sign in button.
-$('persona').onchange=()=>{focus=null;if(authMode==='local')signIn($('persona').value);else{++signinSeq;signedOut('Enter the demo passcode and choose Sign in.');$('msg').className=''}};
+$('persona').onchange=()=>{focus=null;if(authMode==='local')signIn($('persona').value);else{++signinSeq;signedOut(signInPrompt());$('msg').className=''}};
 $('signin').onclick=()=>{focus=null;signIn($('persona').value)};
 $('signout').onclick=()=>{focus=null;signOut()};
 // Front page (DA-72): each button signs in as a demo persona and goes to the part of the app it names.
@@ -1225,7 +1343,7 @@ const toApp=id=>{const n=$(id);if(n&&n.scrollIntoView)n.scrollIntoView({block:'s
 function tryAs(persona,specialty,target){
   focus=null;$('persona').value=persona;if(specialty!==undefined){$('specialty').value=specialty;$('city').value=''}
   // Hosted: like choosing in the dropdown, this cancels any sign-in in flight so the latest choice wins (Codex, #79).
-  if(authMode==='hosted'){++signinSeq;homeOpen=false;signedOut('Enter the demo passcode and choose Sign in.');$('msg').className='';
+  if(authMode==='hosted'){++signinSeq;homeOpen=false;signedOut(signInPrompt());$('msg').className='';
     if($('passcode').focus)$('passcode').focus();toApp('passcode-wrap');return}
   if(session&&session.persona===persona){homeOpen=false;showWho();refresh().then(()=>toApp(target));return}
   signIn(persona);signinChain.then(()=>toApp(target));
@@ -1238,7 +1356,10 @@ $('try-admin').onclick=()=>tryAs('admin-north',undefined,'workspace');
 // The account this tab has, or is signing in as: a sign-in still in flight counts (Codex, #95), so its late reply
 // can never pull the visitor back through the door they just left.
 function leaveDoorFor(s){
-  const role=session?session.role:pendingSignIn?String(pendingSignIn.persona).split('-')[0]:null;
+  // An account sign-in's role is unknown until it answers, so any door change cancels it (Codex #113). signOut() runs
+  // after it on the same chain, so the session the server may still create is ended too.
+  if(!session&&pendingSignIn&&pendingSignIn.role===null){focus=null;signOut();return}
+  const role=session?session.role:pendingSignIn?pendingSignIn.role:null;
   if(role&&surfaceFor(role)!==s){focus=null;signOut()}
 }
 let doorMoves=0;   // counts explicit door changes, so a session restored afterwards for the other door is dropped
@@ -1263,7 +1384,7 @@ $('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp(
 const leaveHome=()=>{if(homeOpen){homeOpen=false;showWho()}};
 $('nav-find').onclick=$('tab-find').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'directory-section':'directory-section')};
 $('nav-bookings').onclick=$('tab-bookings').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'roster-section':'bookings-section')};
-$('tab-account').onclick=()=>{leaveHome();toApp('persona');if($('persona').focus)$('persona').focus()};
+$('tab-account').onclick=()=>{leaveHome();if(demoPersonas){toApp('persona');if($('persona').focus)$('persona').focus()}else{$('acct-panel').open=true;toApp('acct-panel');if($('acct-login').focus)$('acct-login').focus()}};
 // N16 dark mode: follows the device until the person chooses; the choice is kept on this device only.
 const root=typeof document!=='undefined'&&document.documentElement;
 const store=(()=>{try{return typeof localStorage!=='undefined'?localStorage:null}catch(e){return null}})();
@@ -1282,17 +1403,20 @@ async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
   const moves=doorMoves; // and so does a door change (Codex, #95)
   showWho();clearWorkspace('Loading…');
-  try{const h=await call('/health');if(h.ok&&h.v.auth_mode)authMode=h.v.auth_mode}catch(e){}
-  $('passcode-wrap').hidden=authMode!=='hosted';
+  try{const h=await call('/health');if(h.ok&&h.v.auth_mode){authMode=h.v.auth_mode;
+    demoPersonas=h.v.demo_personas!==false;registrationOpen=h.v.registration_open===true}}catch(e){}
+  $('passcode-wrap').hidden=authMode!=='hosted'||!demoPersonas;
+  if(!demoPersonas)$('acct-panel').open=true;   // DA-152: accounts are the only way in
+  accountForms();
   if(seq!==signinSeq)return;
   const s=await call('/session').catch(()=>({ok:false,v:{}}));
   if(seq!==signinSeq)return;
   // The visitor changed door while the session was being restored: a session for the other door is ended, never
   // restored, so its late reply cannot pull them back through the door they left (Codex, #95).
   if(s.ok&&doorMoves!==moves&&surfaceFor(s.v.role)!==surface){focus=null;return signOut()}
-  if(s.ok){session=s.v;$('persona').value=s.v.persona;showWho();return refresh()}
+  if(s.ok){session=s.v;if(PERSONA_NAMES[s.v.persona])$('persona').value=s.v.persona;showWho();return refresh()}
   if(authMode==='local')return signIn($('persona').value);   // the local demo opens signed in as the first persona
-  signedOut('Sign in required. Enter the demo passcode and choose Sign in.');$('msg').className='';
+  signedOut('Sign in required. '+signInPrompt());$('msg').className='';
 }
 start();
 </script></html>

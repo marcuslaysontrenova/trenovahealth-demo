@@ -390,6 +390,8 @@ def live_session(token):
     finally: c.close()
     if not row or principal(row["persona"]) is None: return None
     if auth_mode()!="local" and row["mode"]!="hosted": return None
+    # DA-152: removing the demo passcode turns the personas off at once, including sessions already open.
+    if row["persona"] in DEMO and not demo_personas_on(): return None
     return row["persona"]
 def same_origin(request):
     """§2.4: a cookie is sent automatically, so a state change must come from this page, not another site."""
@@ -462,7 +464,8 @@ def portal(): return home()
 def health():
     init()
     # §2.2: the page needs to know whether to ask for the passcode. The mode is not a secret.
-    return {"status":"ok","mode":"LOCAL_SYNTHETIC_ONLY","auth_mode":auth_mode()}
+    return {"status":"ok","mode":"LOCAL_SYNTHETIC_ONLY","auth_mode":auth_mode(),
+            "demo_personas":demo_personas_on(),"registration_open":registration_open()}
 @app.get("/slots")
 def slots(specialty:str="",city:str="",id=Depends(identity)):
     init()
@@ -1220,6 +1223,7 @@ def sign_out(request:Request):
 ACCOUNT_PREFIX="acct:"
 ACCOUNT_ITERS=600_000          # PBKDF2-SHA256 (OWASP 2023); each hash stores its own count, so this can rise later
 PASSWORD_MIN=10
+PASSWORD_MAX=200   # the API models' max_length; the operator script enforces it too (Codex #113)
 PASSWORD_CHANGE_PATHS=frozenset({"/session","/account/password"})
 # The demo personas are seeded accounts with the same actor ids, so every existing row keeps its owner. They have no
 # password: they sign in only as personas (§2.2).
@@ -1290,10 +1294,23 @@ def account_sign_in(body,request,response):
 def revoke_account_sessions(c,aid,keep=None):
     c.execute("UPDATE sessions SET revoked=1 WHERE persona=? AND revoked=0 AND token_hash IS NOT ?",(ACCOUNT_PREFIX+aid,keep))
 def phone_shaped(text): return norm_phone(text) is not None
+def demo_personas_on():
+    """§2.2: local mode always; hosted mode only while the owner keeps a demo passcode configured."""
+    return auth_mode()=="local" or bool(os.environ.get("TRENOVAHEALTH_DEMO_PASSCODE_HASH","").strip())
 def registration_open():
     """§2.8: patients may create accounts in local mode (synthetic). In hosted mode only when the owner opens it, after
-    the privacy notice is published (Data Privacy Act; owner-only). Any other value is closed (fail closed)."""
-    return auth_mode()=="local" or os.environ.get("TRENOVAHEALTH_REGISTRATION","").strip()=="open"
+    the privacy notice is published (Data Privacy Act; owner-only). Any other value is closed (fail closed).
+    DA-152: never while the shared demo passcode is configured, so real patients never share a site with personas that
+    anyone holding one secret can act as."""
+    if auth_mode()=="local": return True
+    return os.environ.get("TRENOVAHEALTH_REGISTRATION","").strip()=="open" and not demo_personas_on()
+def real_admin(id):
+    """§2.8, DA-152: in hosted mode only an admin's own account (not the shared-passcode persona) manages staff accounts."""
+    actor,tenant=admin_only(id)
+    if auth_mode()!="local":
+        r=account_row(actor)
+        if r is None or not r["login"]: fail(403,"Sign in with your own admin account to manage staff accounts")
+    return actor,tenant
 class RegisterIn(BaseModel):
     model_config=ConfigDict(extra="forbid")
     name:str=Field(min_length=1,max_length=80)
@@ -1364,12 +1381,12 @@ class TempPasswordIn(BaseModel):
 AccountId=PathParam(min_length=1,max_length=60)
 @app.get("/admin/accounts")
 def list_staff_accounts(id=Depends(identity)):
-    actor,tenant=admin_only(id); init()
+    actor,tenant=real_admin(id); init()
     with tx() as c:
         return [staff_account_view(r) for r in c.execute("SELECT * FROM accounts WHERE role='staff' AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,))]
 @app.post("/admin/accounts",status_code=201)
 def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
-    actor,tenant=admin_only(id); init()
+    actor,tenant=real_admin(id); init()
     name=" ".join(body.name.split()); login=body.login.strip().lower()
     if not name: fail(422,"Name is required")
     if not USER_RE.match(login): fail(422,"Username: 3 to 40 lower-case letters, digits, dots, dashes or underscores")
@@ -1384,7 +1401,7 @@ def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
         return staff_account_view(own_staff_account(c,tenant,aid))
 @app.post("/admin/accounts/{aid}/disable")
 def disable_staff_account(aid:str=AccountId,id=Depends(identity)):
-    actor,tenant=admin_only(id); init()
+    actor,tenant=real_admin(id); init()
     with tx() as c:
         r=own_staff_account(c,tenant,aid)
         if not r["disabled"]:
@@ -1393,7 +1410,7 @@ def disable_staff_account(aid:str=AccountId,id=Depends(identity)):
         return staff_account_view(own_staff_account(c,tenant,aid))
 @app.post("/admin/accounts/{aid}/enable")
 def enable_staff_account(aid:str=AccountId,id=Depends(identity)):
-    actor,tenant=admin_only(id); init()
+    actor,tenant=real_admin(id); init()
     with tx() as c:
         r=own_staff_account(c,tenant,aid)
         if r["disabled"]:
@@ -1401,7 +1418,7 @@ def enable_staff_account(aid:str=AccountId,id=Depends(identity)):
         return staff_account_view(own_staff_account(c,tenant,aid))
 @app.post("/admin/accounts/{aid}/password")
 def reset_staff_password(body:TempPasswordIn,aid:str=AccountId,id=Depends(identity)):
-    actor,tenant=admin_only(id); init()
+    actor,tenant=real_admin(id); init()
     check_password_rules(body.password); pw=hash_password(body.password)
     with tx() as c:
         own_staff_account(c,tenant,aid)
