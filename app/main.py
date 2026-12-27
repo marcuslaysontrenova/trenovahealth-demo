@@ -18,8 +18,7 @@ DEMO = {
     "admin-north": ("admin","a-north","north"),        # contract §10.1: hospital roster admins
     "admin-central": ("admin","a-central","central"),
 }
-# §2.7 owner amendment (27 Dec, check-in): the synthetic patients' display names. Real names are real data (owner-only).
-PATIENT_NAMES={"p-a":"Patient A","p-b":"Patient B"}
+
 SPECIALTIES=("Cardiology","Dermatology","Family Medicine","General Surgery","Internal Medicine","Neurology",
              "Obstetrics and Gynecology","Ophthalmology","Orthopedics","Otorhinolaryngology","Pediatrics","Psychiatry")
 HOLD_TTL=120
@@ -121,6 +120,7 @@ def init():
             for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
                 if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
                     s.execute("UPDATE hospitals SET booking_mode='request' WHERE id='central'")   # §6a demo: both modes visible
+            migrate_accounts(s)   # §2.8: after the hospitals, which staff and admin accounts belong to
             now=time.time()
             for row in [('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]:
                 cur=s.execute("INSERT OR IGNORE INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated) VALUES(?,?,?,?,?,?,?,?)",row)
@@ -388,7 +388,7 @@ def live_session(token):
         row=c.execute("SELECT persona,mode FROM sessions WHERE token_hash=? AND revoked=0 AND expires>?",(token_hash(token),time.time())).fetchone()
     except sqlite3.OperationalError: row=None      # no sessions table yet: nobody has signed in
     finally: c.close()
-    if not row or row["persona"] not in DEMO: return None
+    if not row or principal(row["persona"]) is None: return None
     if auth_mode()!="local" and row["mode"]!="hosted": return None
     return row["persona"]
 def same_origin(request):
@@ -408,7 +408,12 @@ def identity(request: Request, x_demo_persona: str|None=Header(None), x_session_
         # tab left open as A must not act as B after B signs in elsewhere. It is never an identity by itself.
         if x_session_persona is not None and x_session_persona!=persona: fail(401,"Signed in as someone else in another tab; sign in again")
         if request.method not in ("GET","HEAD","OPTIONS") and not same_origin(request): fail(403,"Cross-site request refused")
-        return DEMO[persona]
+        who=principal(persona)
+        if who is None: fail(401,"Session expired or signed out; sign in again")
+        # §2.8: a temporary password must be changed before the account can do anything else.
+        if persona.startswith(ACCOUNT_PREFIX) and must_change(persona) and request.url.path not in PASSWORD_CHANGE_PATHS:
+            fail(403,"Change your temporary password first")
+        return who
     if auth_mode()!="local": fail(401,"Sign in required")      # A13: no header bypass outside local mode
     if x_demo_persona not in DEMO: fail(401,"Local demo persona required")
     return DEMO[x_demo_persona]
@@ -625,7 +630,7 @@ def list_bookings(id=Depends(identity)):
             # get the appointment through an allow-list. Owner amendment (27 Dec, check-in): for a CONFIRMED booking the
             # desk also sees the patient's name, to check the right person in. Nothing else: no id, contact or links.
             if role!="patient":
-                d["patient_name"]=PATIENT_NAMES.get(d["patient_id"],"Name not on file") if d["state"]=="confirmed" else None
+                d["patient_name"]=patient_name(c,d["patient_id"]) if d["state"]=="confirmed" else None
             out.append(d if role=="patient" else {k:d[k] for k in STAFF_BOOKING_FIELDS})
         if role=="staff" and any(x.get("patient_name") for x in out):
             audit(c,actor,"view_patient_names",tenant)   # every view of names is logged (same rule as §14)
@@ -1129,16 +1134,27 @@ def simulate_reminders(id=Depends(identity)):
         return {"created":created,"skipped_duplicates":skipped}
 # ---- Sessions (contract §2.2–2.4, A13, #37)
 class SignIn(BaseModel):
-    persona:str=Field(min_length=1,max_length=40)
+    model_config=ConfigDict(extra="forbid")
+    persona:str|None=Field(default=None,min_length=1,max_length=40)
     passcode:str|None=Field(default=None,max_length=200)
+    login:str|None=Field(default=None,min_length=1,max_length=60)      # §2.8 accounts: phone number or username
+    password:str|None=Field(default=None,max_length=200)
 def session_view(persona,expires):
-    role,actor,tenant=DEMO[persona]
-    return {"persona":persona,"role":role,"tenant":tenant,"expires":expires,"mode":auth_mode()}
+    role,actor,tenant=principal(persona)
+    v={"persona":persona,"role":role,"tenant":tenant,"expires":expires,"mode":auth_mode()}
+    if persona.startswith(ACCOUNT_PREFIX):
+        r=account_row(persona[len(ACCOUNT_PREFIX):])
+        v.update({"account":True,"name":r["name"],"must_change_password":bool(r["must_change"])})
+    return v
 def revoke(c,token):
     if token: c.execute("UPDATE sessions SET revoked=1 WHERE token_hash=? AND revoked=0",(token_hash(token),))
 @app.post("/session",status_code=201)
 def sign_in(body:SignIn,request:Request,response:Response):
     init()
+    if body.login is not None or body.password is not None:
+        if body.persona is not None or body.passcode is not None: fail(422,"Sign in with a persona or with an account, not both")
+        if not same_origin(request): fail(403,"Cross-site request refused")
+        return account_sign_in(body,request,response)
     if body.persona not in DEMO: fail(422,"Unknown demo persona")
     if not same_origin(request): fail(403,"Cross-site request refused")
     hosted=auth_mode()!="local"
@@ -1157,16 +1173,30 @@ def sign_in(body:SignIn,request:Request,response:Response):
         if not ok:
             with tx() as c: audit(c,"anonymous","signin_fail","persona:"+body.persona)
             fail(401,"Wrong passcode")
+    return issue_session(body.persona,DEMO[body.persona][1],request,response)
+def issue_session(key,actor,request,response,verified_hash=None):
+    """§2.2: a fresh 256-bit token for a persona or an account (`acct:<id>`); the caller's old token is revoked.
+    For an account sign-in, `verified_hash` is the hash the password was checked against: if a change, reset or disable
+    committed since, no session is issued (Codex #112)."""
+    token=""
+    hosted=auth_mode()!="local"
     with tx() as c:
-        now=time.time()
-        revoke(c,request.cookies.get(SESSION_COOKIE))                     # no fixation: always a fresh token
-        c.execute("DELETE FROM sessions WHERE expires<?",(now-86400,))
-        token=secrets.token_urlsafe(32); expires=now+SESSION_TTL
-        c.execute("INSERT INTO sessions(token_hash,persona,created,expires,mode) VALUES(?,?,?,?,?)",
-                  (token_hash(token),body.persona,now,expires,"hosted" if hosted else "local"))
-        audit(c,DEMO[body.persona][1],"signin","session:"+token_hash(token)[:12])
+        if verified_hash is not None:
+            r=c.execute("SELECT password_hash,disabled FROM accounts WHERE id=?",(actor,)).fetchone()
+            if r is None or r["disabled"] or r["password_hash"]!=verified_hash:
+                audit(c,"anonymous","signin_fail","account:"+actor)   # committed; no session is written
+                token=None
+        if verified_hash is None or token is not None:
+            now=time.time()
+            revoke(c,request.cookies.get(SESSION_COOKIE))                     # no fixation: always a fresh token
+            c.execute("DELETE FROM sessions WHERE expires<?",(now-86400,))
+            token=secrets.token_urlsafe(32); expires=now+SESSION_TTL
+            c.execute("INSERT INTO sessions(token_hash,persona,created,expires,mode) VALUES(?,?,?,?,?)",
+                      (token_hash(token),key,now,expires,"hosted" if hosted else "local"))
+            audit(c,actor,"signin","session:"+token_hash(token)[:12])
+    if token is None: fail(401,"Wrong phone number, username or password")
     response.set_cookie(SESSION_COOKIE,token,max_age=SESSION_TTL,httponly=True,samesite="strict",secure=hosted,path="/")
-    return session_view(body.persona,expires)
+    return session_view(key,expires)
 @app.get("/session")
 def current_session(request:Request):
     token=request.cookies.get(SESSION_COOKIE)
@@ -1185,6 +1215,199 @@ def sign_out(request:Request):
         if token and c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND revoked=0",(token_hash(token),)).fetchone():
             revoke(c,token); audit(c,"session","signout","session:"+token_hash(token)[:12])
     r=Response(status_code=204); r.delete_cookie(SESSION_COOKIE,path="/"); return r
+
+# ---- §2.8 Accounts (G5): real sign-in for patients and hospital staff, replacing the shared demo passcode ----
+ACCOUNT_PREFIX="acct:"
+ACCOUNT_ITERS=600_000          # PBKDF2-SHA256 (OWASP 2023); each hash stores its own count, so this can rise later
+PASSWORD_MIN=10
+PASSWORD_CHANGE_PATHS=frozenset({"/session","/account/password"})
+# The demo personas are seeded accounts with the same actor ids, so every existing row keeps its owner. They have no
+# password: they sign in only as personas (§2.2).
+SEED_ACCOUNTS=[("p-a","patient",None,"Patient A"),("p-b","patient",None,"Patient B"),
+               ("s-north","staff","north","North scheduling staff"),("s-central","staff","central","Central scheduling staff"),
+               ("a-north","admin","north","North hospital admin"),("a-central","admin","central","Central hospital admin")]
+def migrate_accounts(c):
+    """§2.8, idempotent. `login` is unique and normalised (a phone as +639XXXXXXXXX, or a lower-case username)."""
+    c.execute("""CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('patient','staff','admin')),
+        tenant TEXT REFERENCES hospitals(id), name TEXT NOT NULL, login TEXT UNIQUE, phone TEXT, password_hash TEXT,
+        must_change INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, created_by TEXT NOT NULL,
+        CHECK((role='patient')=(tenant IS NULL)))""")
+    now=time.time()
+    for aid,role,tenant,name in SEED_ACCOUNTS:
+        c.execute("INSERT OR IGNORE INTO accounts(id,role,tenant,name,created,created_by) VALUES(?,?,?,?,?,'seed')",(aid,role,tenant,name,now))
+def hash_password(pw,iters=None):
+    iters=iters or ACCOUNT_ITERS; salt=secrets.token_bytes(16)
+    return f"pbkdf2_sha256${iters}${salt.hex()}${hashlib.pbkdf2_hmac('sha256',pw.encode(),salt,iters).hex()}"
+_DUMMY_HASH=None
+def dummy_hash():
+    """Hashed once, so an unknown login costs the same PBKDF2 work as a wrong password (no timing oracle)."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None or int(_DUMMY_HASH.split("$")[1])!=ACCOUNT_ITERS: _DUMMY_HASH=hash_password(secrets.token_hex(8))
+    return _DUMMY_HASH
+PHONE_RE=re.compile(r"^(?:\+?63|0)(9\d{9})$")
+USER_RE=re.compile(r"^[a-z0-9][a-z0-9._-]{2,39}$")
+def norm_phone(text):
+    m=PHONE_RE.match(re.sub(r"[\s().-]","",text or ""))
+    return "+63"+m.group(1) if m else None
+def norm_login(text):
+    """A Philippine mobile number in any common form, or a username. None if it is neither."""
+    return norm_phone(text) or (text.strip().lower() if USER_RE.match((text or "").strip().lower()) else None)
+def account_row(aid):
+    c=connect()
+    try: return c.execute("SELECT * FROM accounts WHERE id=?",(aid,)).fetchone()
+    except sqlite3.OperationalError: return None
+    finally: c.close()
+def principal(key):
+    """(role, actor, tenant) for a session key: a demo persona, or `acct:<id>` of an enabled account with a password."""
+    if key in DEMO: return DEMO[key]
+    if not key or not key.startswith(ACCOUNT_PREFIX): return None
+    r=account_row(key[len(ACCOUNT_PREFIX):])
+    if r is None or r["disabled"] or not r["password_hash"]: return None
+    return (r["role"],r["id"],r["tenant"])
+def must_change(key):
+    r=account_row(key[len(ACCOUNT_PREFIX):]); return bool(r and r["must_change"])
+def patient_name(c,patient_id):
+    r=c.execute("SELECT name FROM accounts WHERE id=?",(patient_id,)).fetchone()
+    return r["name"] if r else "Name not on file"
+def check_password_rules(pw):
+    if len(pw)<PASSWORD_MIN: fail(422,f"Password must be at least {PASSWORD_MIN} characters")
+    if pw.strip()!=pw: fail(422,"Password must not start or end with a space")
+def account_sign_in(body,request,response):
+    """§2.8 order: lockout (a read) -> PBKDF2 outside any transaction -> session write. One message for every failure."""
+    login=norm_login(body.login or ""); who="login:"+token_hash(login or (body.login or ""))[:16]   # never the raw phone
+    c=connect()
+    try:
+        fails=c.execute("SELECT count(*) FROM audit WHERE action='signin_fail' AND entity=? AND ts>?",(who,time.time()-SIGNIN_WINDOW)).fetchone()[0]
+        r=c.execute("SELECT * FROM accounts WHERE login=?",(login,)).fetchone() if login else None
+    finally: c.close()
+    if fails>=SIGNIN_MAX_FAILS: fail(429,"Too many failed sign-ins; try again later")
+    stored=r["password_hash"] if r is not None and r["password_hash"] else dummy_hash()
+    ok=passcode_ok(body.password or "",stored)
+    if not ok or r is None or not r["password_hash"] or r["disabled"]:
+        with tx() as c: audit(c,"anonymous","signin_fail",who)
+        fail(401,"Wrong phone number, username or password")
+    return issue_session(ACCOUNT_PREFIX+r["id"],r["id"],request,response,verified_hash=r["password_hash"])
+def revoke_account_sessions(c,aid,keep=None):
+    c.execute("UPDATE sessions SET revoked=1 WHERE persona=? AND revoked=0 AND token_hash IS NOT ?",(ACCOUNT_PREFIX+aid,keep))
+def phone_shaped(text): return norm_phone(text) is not None
+def registration_open():
+    """§2.8: patients may create accounts in local mode (synthetic). In hosted mode only when the owner opens it, after
+    the privacy notice is published (Data Privacy Act; owner-only). Any other value is closed (fail closed)."""
+    return auth_mode()=="local" or os.environ.get("TRENOVAHEALTH_REGISTRATION","").strip()=="open"
+class RegisterIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str=Field(min_length=1,max_length=80)
+    phone:str=Field(min_length=1,max_length=30)
+    password:str=Field(min_length=1,max_length=200)
+@app.post("/accounts",status_code=201)
+def register(body:RegisterIn,request:Request,response:Response):
+    if not same_origin(request): fail(403,"Cross-site request refused")
+    if not registration_open(): fail(403,"Registration is closed")
+    init()
+    name=" ".join(body.name.split()); phone=norm_phone(body.phone)
+    if not name: fail(422,"Name is required")
+    if not phone: fail(422,"Enter a Philippine mobile number, for example 0917 123 4567")
+    check_password_rules(body.password)
+    pw=hash_password(body.password)   # outside the transaction: PBKDF2 is slow
+    aid="p-"+secrets.token_hex(8)
+    with tx() as c:
+        if c.execute("SELECT 1 FROM accounts WHERE login=?",(phone,)).fetchone(): fail(409,"This phone number already has an account. Sign in instead")
+        c.execute("INSERT INTO accounts(id,role,tenant,name,login,phone,password_hash,created,created_by) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (aid,"patient",None,name,phone,phone,pw,time.time(),"self"))
+        audit(c,aid,"account_created","account:"+aid)
+    return issue_session(ACCOUNT_PREFIX+aid,aid,request,response)
+class PasswordIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    current:str=Field(min_length=1,max_length=200)
+    new:str=Field(min_length=1,max_length=200)
+@app.post("/account/password")
+def change_password(body:PasswordIn,request:Request,id=Depends(identity)):
+    role,actor,tenant=id; init()
+    r=account_row(actor)
+    if r is None or not r["password_hash"]: fail(409,"This demo persona has no password to change")
+    if not passcode_ok(body.current,r["password_hash"]): fail(403,"Current password is wrong")
+    check_password_rules(body.new)
+    if body.new==body.current: fail(422,"Choose a new password")
+    pw=hash_password(body.new); token=request.cookies.get(SESSION_COOKIE); th=token_hash(token) if token else None
+    with tx() as c:
+        # Codex #112: only if nothing changed since the check (no reset, disable or other change) and this session is still
+        # live. Otherwise a change already under way could undo an admin's reset.
+        live=th and c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND persona=? AND revoked=0 AND expires>?",
+                              (th,ACCOUNT_PREFIX+actor,time.time())).fetchone()
+        cur=c.execute("UPDATE accounts SET password_hash=?,must_change=0 WHERE id=? AND password_hash=? AND disabled=0",
+                      (pw,actor,r["password_hash"])) if live else None
+        if cur is None or cur.rowcount!=1:
+            ok=False
+        else:
+            ok=True
+            revoke_account_sessions(c,actor,keep=th)   # other devices are signed out
+            audit(c,actor,"password_changed","account:"+actor)
+    if not ok: fail(409,"Your account changed while you were doing this. Sign in again")
+    return {"ok":True}
+# Hospital admins manage their own hospital's staff accounts (§2.8). Patients' accounts are never listed.
+STAFF_ACCOUNT_FIELDS=("id","name","login","disabled","must_change_password","created")
+def staff_account_view(r):
+    return {"id":r["id"],"name":r["name"],"login":r["login"],"disabled":bool(r["disabled"]),
+            "must_change_password":bool(r["must_change"]),"created":r["created"]}
+def own_staff_account(c,tenant,aid):
+    r=c.execute("SELECT * FROM accounts WHERE id=? AND role='staff' AND tenant=? AND login IS NOT NULL",(aid,tenant)).fetchone()
+    if r is None: fail(404,"Account not found")
+    return r
+class StaffAccountIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str=Field(min_length=1,max_length=80)
+    login:str=Field(min_length=3,max_length=40)
+    password:str=Field(min_length=1,max_length=200)
+class TempPasswordIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    password:str=Field(min_length=1,max_length=200)
+AccountId=PathParam(min_length=1,max_length=60)
+@app.get("/admin/accounts")
+def list_staff_accounts(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c:
+        return [staff_account_view(r) for r in c.execute("SELECT * FROM accounts WHERE role='staff' AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,))]
+@app.post("/admin/accounts",status_code=201)
+def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    name=" ".join(body.name.split()); login=body.login.strip().lower()
+    if not name: fail(422,"Name is required")
+    if not USER_RE.match(login): fail(422,"Username: 3 to 40 lower-case letters, digits, dots, dashes or underscores")
+    if phone_shaped(login): fail(422,"A username cannot be a phone number")
+    check_password_rules(body.password)
+    pw=hash_password(body.password); aid=f"s-{tenant}-{secrets.token_hex(4)}"
+    with tx() as c:
+        if c.execute("SELECT 1 FROM accounts WHERE login=?",(login,)).fetchone(): fail(409,"This username is taken")
+        c.execute("INSERT INTO accounts(id,role,tenant,name,login,password_hash,must_change,created,created_by) VALUES(?,?,?,?,?,?,1,?,?)",
+                  (aid,"staff",tenant,name,login,pw,time.time(),actor))
+        audit(c,actor,"staff_account_created","account:"+aid)
+        return staff_account_view(own_staff_account(c,tenant,aid))
+@app.post("/admin/accounts/{aid}/disable")
+def disable_staff_account(aid:str=AccountId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c:
+        r=own_staff_account(c,tenant,aid)
+        if not r["disabled"]:
+            c.execute("UPDATE accounts SET disabled=1 WHERE id=?",(aid,)); revoke_account_sessions(c,aid)
+            audit(c,actor,"staff_account_disabled","account:"+aid)
+        return staff_account_view(own_staff_account(c,tenant,aid))
+@app.post("/admin/accounts/{aid}/enable")
+def enable_staff_account(aid:str=AccountId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c:
+        r=own_staff_account(c,tenant,aid)
+        if r["disabled"]:
+            c.execute("UPDATE accounts SET disabled=0 WHERE id=?",(aid,)); audit(c,actor,"staff_account_enabled","account:"+aid)
+        return staff_account_view(own_staff_account(c,tenant,aid))
+@app.post("/admin/accounts/{aid}/password")
+def reset_staff_password(body:TempPasswordIn,aid:str=AccountId,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    check_password_rules(body.password); pw=hash_password(body.password)
+    with tx() as c:
+        own_staff_account(c,tenant,aid)
+        c.execute("UPDATE accounts SET password_hash=?,must_change=1 WHERE id=?",(pw,aid)); revoke_account_sessions(c,aid)
+        audit(c,actor,"staff_password_reset","account:"+aid)
+        return staff_account_view(own_staff_account(c,tenant,aid))
 
 # ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
 SEED_CLINICS=[
