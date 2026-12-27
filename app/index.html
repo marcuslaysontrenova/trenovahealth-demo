@@ -131,6 +131,7 @@ button.save[aria-pressed=true]{background:var(--surface);color:var(--brand);bord
 .unverified{color:var(--muted)}
 /* Rows: appointments, bookings, schedule, roster */
 .item{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;gap:16px;align-items:center;justify-content:space-between;margin:10px 0;box-shadow:var(--shadow)}
+.doctor-time,.doctor-time>p{min-width:0;max-width:100%;overflow-wrap:anywhere}   /* §19 read-only times fit 375 px with wide fonts */
 .item h3,.item h4{margin:0 0 4px;font-size:16px}
 .item p{margin:2px 0;color:var(--muted);font-size:14px}
 .ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:flex-end}
@@ -347,7 +348,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 </div></div></div>
 </section>
 <p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
-<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
 <details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
 <form id="acct-form" class="acct-form" novalidate><h4>Your account</h4><p id="acct-note">Your mobile number (patients) or the username your hospital gave you (staff).</p><label>Mobile number or username<input id="acct-login" autocomplete="username" maxlength="60" autocapitalize="none" spellcheck="false"></label><label>Password<input id="acct-password" type="password" autocomplete="current-password" maxlength="200"></label><button id="acct-signin" type="submit">Sign in with account</button></form>
@@ -358,6 +359,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
+<section id="doctor-times-section" aria-labelledby="doctor-times-h" hidden><div class="sec-h"><div><h2 id="doctor-times-h">Your published times</h2><p class="sub">Times your hospital has published for you, today and later. The hospital's scheduling staff change them.</p></div></div><div id="doctor-times"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
@@ -407,7 +409,7 @@ function siteRoot(path){let p=(path||'/').replace(/\/index\.html$/,'/').replace(
 function urlFor(path,s){const r=siteRoot(path);return s==='portal'?r+'portal/':r}
 const loc=typeof location!=='undefined'?location:null;
 let surface=surfaceOf(loc&&loc.pathname);
-const surfaceFor=role=>role==='staff'||role==='secretary'||role==='admin'?'portal':'patient';
+const surfaceFor=role=>role==='staff'||role==='secretary'||role==='doctor'||role==='admin'?'portal':'patient';
 function surfaceUrl(s){return urlFor(loc.pathname,s)}
 function setSurface(s,push){
   if(s!==surface&&push&&loc&&typeof history!=='undefined'&&history.pushState){
@@ -426,7 +428,11 @@ let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
 let demoPersonas=true, registrationOpen=true;   // from GET /health (§2.8, DA-152)
 let signinSeq=0, signinChain=Promise.resolve();
-const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin'};
+// §19 (G10): the doctor's portal wording.
+const DOCTOR_SUB='Your own bookings at your hospital, soonest first. You see the patient\'s name and number on requested and confirmed visits; each view is logged. Your desk confirms and cancels.';
+const DOCTOR_STATE={held:'Patient is still booking (2-minute hold)',requested:'Requested — your desk confirms or declines it'};
+const DOCTOR_TIME={available:'Open',unconfirmed:'Waiting for the desk to verify',held:'Being booked',requested:'Requested',confirmed:'Booked'};
+const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin','doctor-north':'North doctor (Dr. Demo A)'};
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
 async function call(path,method='GET',body,expect){
   // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
@@ -455,6 +461,7 @@ function clearWorkspace(text){
   $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
+  $('doctor-times').replaceChildren();$('doctor-times-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
 function showWho(){
@@ -463,9 +470,10 @@ function showWho(){
   $('home').hidden=!(front&&surface==='patient');$('portal-home').hidden=!(front&&surface==='portal');$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
   const r=session?session.role:null;
-  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':'My bookings';
-  $('book-h').textContent=r==='staff'?'Bookings to confirm':'Bookings';
-  $('book-sub').textContent=r==='staff'?'Holds and appointments at your hospital. You see the time, never who the patient is.':'Your holds and appointments, soonest first.';
+  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':r==='doctor'?'Your patients':'My bookings';
+  $('book-h').textContent=r==='staff'?'Bookings to confirm':r==='doctor'?'Your patients':'Bookings';
+  $('book-sub').textContent=r==='staff'?'Holds and appointments at your hospital. You see the time, never who the patient is.'
+    :r==='doctor'?DOCTOR_SUB:'Your holds and appointments, soonest first.';
   accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
@@ -865,10 +873,10 @@ if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(cur
 const LIVE=['held','requested','confirmed'];
 function bookingRow(ctx,item,slots){
   // §14: a doctor's secretary works the same desk actions as staff, for their assigned doctors only (the server decides).
-  const patient=ctx.role==='patient', staff=ctx.role==='staff'||ctx.role==='secretary', secretary=ctx.role==='secretary';
+  const patient=ctx.role==='patient', staff=ctx.role==='staff'||ctx.role==='secretary', secretary=ctx.role==='secretary', doctor=ctx.role==='doctor';
   let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
-  let st=el('p',(staff&&STAFF_STATE[item.state])||STATE[item.state]||item.state);
+  let st=el('p',(staff&&STAFF_STATE[item.state])||(doctor&&DOCTOR_STATE[item.state])||STATE[item.state]||item.state);
   st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
@@ -877,9 +885,11 @@ function bookingRow(ctx,item,slots){
   if(staff&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n)}
   // §14: the secretary also gets the number, to call the patient about this appointment. Each view is logged.
   if(secretary&&item.patient_name)left.append(el('p','Mobile: '+(item.patient_contact||'No number on file')));
+  // §19: the treating doctor sees who their own requested and confirmed bookings are for. Each view is logged.
+  if(doctor&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n,el('p','Mobile: '+(item.patient_contact||'No number on file')))}
   const cd=countdown(ctx,item);if(cd)left.append(cd);
   if(item.attendance){let v=el('p',(patient?VISIT_PATIENT:VISIT)[item.attendance]||item.attendance);v.className=item.attendance==='no_show'?'state-ended':'state-confirmed';left.append(v)}
-  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'+(patient?' Do not travel until it is confirmed.':'')));
+  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':doctor?'Your desk answers by ':'The hospital will answer by ')+when(item.expires)+'.'+(patient?' Do not travel until it is confirmed.':'')));
   let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
   row.append(left);
   let ops=el('div','');ops.className='ops';
@@ -887,8 +897,8 @@ function bookingRow(ctx,item,slots){
   if(patient&&item.state==='held')ops.append(action(ctx,'Finish booking',async()=>submittedText(await req(ctx,'/bookings/'+item.id+'/submit','POST')),false,'Finish booking '+item.id.slice(0,8)));
   if(staff&&item.state==='requested')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)),
     action(ctx,'Decline',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Request declined. The time is open again.'},false,'Decline booking '+item.id.slice(0,8)));
-  if(staff&&item.state==='confirmed')ops.append(...visitActions(ctx,item));
-  if(LIVE.includes(item.state)&&!item.attendance&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
+  if((staff||doctor)&&item.state==='confirmed')ops.append(...visitActions(ctx,item));   // §19: a doctor records visits, never confirms or cancels
+  if(!doctor&&LIVE.includes(item.state)&&!item.attendance&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
   const past=item.starts_at!=null&&Date.parse(item.starts_at)<=Date.now();   // a visit that has happened cannot be moved (#84)
   if(patient&&LIVE.includes(item.state)&&past&&!item.attendance)ops.append(el('p','This appointment time has passed.'));
   if(patient&&LIVE.includes(item.state)&&!past&&!item.attendance){
@@ -907,9 +917,9 @@ function bookingRow(ctx,item,slots){
 const bySoonest=(a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at))||a.id.localeCompare(b.id);
 function renderBookings(ctx,bookings,slots){
   $('bookings').replaceChildren();
-  if(ctx.role!=='patient'){   // staff keep one list, newest first (§4 order)
-    if(!bookings.length)$('bookings').append(el('p',ctx.role==='secretary'?'No bookings for your doctors.':'No bookings for this persona.'));
-    for(const item of bookings)$('bookings').append(bookingRow(ctx,item,slots));
+  if(ctx.role!=='patient'){   // staff keep one list, newest first (§4 order); a doctor's patients come soonest first (§19)
+    if(!bookings.length)$('bookings').append(el('p',ctx.role==='secretary'?'No bookings for your doctors.':ctx.role==='doctor'?'No bookings with you yet.':'No bookings for this persona.'));
+    for(const item of ctx.role==='doctor'?[...bookings].sort(bySoonest):bookings)$('bookings').append(bookingRow(ctx,item,slots));
     return;
   }
   // #58: patients see what is coming first; ended bookings are kept but out of the way.
@@ -971,6 +981,17 @@ async function loadSchedule(ctx){
     const [schedule,doctors]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/hospitals/'+ctx.tenant+'/physicians')]);
     if(current(ctx))renderSchedule(ctx,schedule,doctors);
   }catch(e){if(current(ctx))$('schedule').replaceChildren(el('p','The schedule could not be loaded.'))}
+}
+
+/* ---- §19 Doctor accounts (G10): the treating doctor's own patients and published times, read-only ---- */
+async function loadDoctorTimes(ctx){
+  $('doctor-times').replaceChildren(el('p','Loading your times…'));
+  try{
+    const rows=await req(ctx,'/doctor/schedule');if(!current(ctx))return;
+    $('doctor-times').replaceChildren();
+    if(!rows.length){$('doctor-times').append(el('p','No published times today or later.'));return}
+    for(const t of rows){const r=el('article','');r.className='item doctor-time';r.append(el('p',t.time_label+' · '+(DOCTOR_TIME[t.status]||t.status)));$('doctor-times').append(r)}
+  }catch(e){if(current(ctx)&&!(e instanceof SignedOut))$('doctor-times').replaceChildren(el('p','Your times could not be loaded.'))}
 }
 
 /* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
@@ -1247,23 +1268,28 @@ function renderStaffAccounts(ctx,rows,doctors=[]){
   const f=$('staff-add');f.replaceChildren();
   const name=input('text','',{maxlength:'80',autocomplete:'off'}),login=input('text','',{maxlength:'40',autocomplete:'off',autocapitalize:'none',spellcheck:'false'}),
     pw=input('password','',{maxlength:'200',autocomplete:'new-password'}),
-    kind=select([['staff','Scheduling staff'],['secretary','Doctor\'s secretary']]);
+    kind=select([['staff','Scheduling staff'],['secretary','Doctor\'s secretary'],['doctor','Doctor']]),
+    // §19: a doctor account is one doctor on this roster. The choice is sent only for a doctor account.
+    doc=select(doctors.length?doctors.map(d=>[d.id,d.name+' · '+d.specialty]):[['','No doctors on your roster yet']]);
   f.append(el('h3','Add a staff account'),
     el('p','Give the username and temporary password to the person yourself, not by message. They must choose their own password at first sign-in.'),
-    field('Full name',name),field('Account type',kind),el('p','Scheduling staff see all of this hospital\'s bookings. A doctor\'s secretary sees only the doctors you assign, with the patient\'s name and number.'),field('Username (letters, digits, . _ -)',login),field('Temporary password (10 or more characters)',pw),
+    field('Full name',name),field('Account type',kind),el('p','Scheduling staff see all of this hospital\'s bookings. A doctor\'s secretary sees only the doctors you assign, with the patient\'s name and number. A doctor sees only their own patients.'),field('Username (letters, digits, . _ -)',login),field('Temporary password (10 or more characters)',pw),
+    field('Which doctor (for a doctor account)',doc),
     action(ctx,'Create account',async()=>{
       if(!name.value.trim()||!login.value.trim())throw Error('Enter the full name and a username.');
-      const a=await req(ctx,'/admin/accounts','POST',{name:name.value,login:login.value,password:pw.value,role:kind.value});pw.value='';
-      return 'Created '+a.name+' ('+a.login+'). They must set their own password at first sign-in.'+(a.role==='secretary'?' Assign their doctors below.':'')}));
+      if(kind.value==='doctor'&&!doc.value)throw Error('Add the doctor to your roster first.');
+      const a=await req(ctx,'/admin/accounts','POST',{name:name.value,login:login.value,password:pw.value,role:kind.value,...(kind.value==='doctor'?{physician_id:doc.value}:{})});pw.value='';
+      return 'Created '+a.name+' ('+a.login+'). They must set their own password at first sign-in.'+(a.role==='secretary'?' Assign their doctors below.':a.role==='doctor'?' They will see only their own patients.':'')}));
   const list=$('staff-accounts');list.replaceChildren();
   if(!rows.length)list.append(el('p','No staff accounts yet.'));
   for(const a of rows){
     const row=el('article','');row.className='item staff-account'+(a.disabled?' inactive':'');
     const left=el('div','');
-    left.append(el('h3',a.name),el('p',(a.role==='secretary'?'Doctor\'s secretary':'Scheduling staff')+' · Username: '+a.login),
+    left.append(el('h3',a.name),el('p',(a.role==='secretary'?'Doctor\'s secretary':a.role==='doctor'?'Doctor':'Scheduling staff')+' · Username: '+a.login),
       el('p',a.disabled?'Disabled · cannot sign in':a.must_change_password?'Active · has not set their own password yet':'Active'));
     const ops=el('div','');ops.className='ops';
     if(a.role==='secretary')left.append(...secretaryDoctors(ctx,a,doctors));
+    if(a.role==='doctor')left.append(el('p','Roster entry: '+(a.physician?a.physician.name:'not linked: this account sees no patients')));
     ops.append(a.disabled
       ?action(ctx,'Enable',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/enable','POST');return a.name+' can sign in again.'},false,'Enable '+a.name)
       :action(ctx,'Disable',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/disable','POST');return a.name+' is signed out everywhere and cannot sign in.'},false,'Disable '+a.name));
@@ -1323,12 +1349,14 @@ async function refresh(successMessage=''){
   if(r!=='patient')saved=new Map();
   $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r!=='patient'&&r!=='staff';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
   // A secretary manages bookings; only patients book.
-  $('appointments-section').hidden=r==='admin'||r==='secretary';$('bookings-section').hidden=r==='admin';
+  $('appointments-section').hidden=r==='admin'||r==='secretary'||r==='doctor';$('bookings-section').hidden=r==='admin';
+  $('doctor-times-section').hidden=r!=='doctor';
   message(successMessage||'Loading…');
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
   if(r==='staff'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
   if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx),loadQueue(ctx));
+  if(r==='doctor')sideLoads.push(loadDoctorTimes(ctx));
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   $('accounts-section').hidden=r!=='admin';

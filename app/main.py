@@ -18,6 +18,7 @@ DEMO = {
     "admin-north": ("admin","a-north","north"),        # contract §10.1: hospital roster admins
     "admin-central": ("admin","a-central","central"),
     "secretary-north": ("secretary","sec-north","north"),   # §14 (G3): Dr. Demo A's secretary; seeded assignment below
+    "doctor-north": ("doctor","doc-north","north"),   # §19 (G10): Dr. Demo A's own account; seeded link below
 }
 
 SPECIALTIES=("Cardiology","Dermatology","Family Medicine","General Surgery","Internal Medicine","Neurology",
@@ -43,6 +44,10 @@ STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","ho
 # §14 (G3): a doctor's secretary also gets the patient's contact number, for the assigned doctors' bookings only.
 SECRETARY_BOOKING_FIELDS=STAFF_BOOKING_FIELDS+("patient_contact",)
 SECRETARY_IDENTITY_STATES=("requested","confirmed")   # submitted by the patient; a 120 s checkout or ended booking shows no one
+# §19 (G10): the treating doctor sees their own patients' name and number (directive #11), on the same states, through an allow-list.
+DOCTOR_BOOKING_FIELDS=STAFF_BOOKING_FIELDS+("patient_contact",)
+DOCTOR_IDENTITY_STATES=("requested","confirmed")
+VISIT_ROLES=DESK_ROLES+("doctor",)   # record attendance (§4a); a doctor only on their own bookings, and never confirm or cancel
 def auth_mode():
     """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
     m=os.environ.get("TRENOVAHEALTH_AUTH_MODE","local").strip().lower()
@@ -133,6 +138,7 @@ def init():
             migrate_physicians(s)
             migrate_affiliations(s)
             migrate_secretaries(s)   # §14: after the roster, which assignments point at
+            migrate_doctors(s)       # §19: after the roster, which a doctor account is linked to
             migrate_booking_appointments(s)
             migrate_profiles(s)
             for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
@@ -617,7 +623,7 @@ def hold(body:Hold,id=Depends(identity)):
 @app.get("/bookings")
 def list_bookings(id=Depends(identity)):
     role,actor,tenant=id; init()
-    if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
+    if role not in BOOKING_ROLES+("doctor",): fail(403,"Hospital admin cannot manage bookings")
     with tx() as c:
         expire(c)
         # §4: each booking carries its own appointment: the doctor and time it was made for (RC-3 review #85), so
@@ -625,6 +631,7 @@ def list_bookings(id=Depends(identity)):
         # through the doctor's id (§10.5), so a renamed doctor reads correctly everywhere.
         if role=="patient": where,arg=("b.patient_id=?",(actor,))
         elif role=="staff": where,arg=("s.hospital_id=?",(tenant,))
+        elif role=="doctor": where,arg=("s.hospital_id=? AND "+DOCTOR_OWN_SQL,(tenant,actor))   # §19: own bookings only
         else: where,arg=("s.hospital_id=? AND "+ASSIGNED_SQL,(tenant,actor))   # §14: assigned doctors only, read per request
         rows=c.execute("SELECT b.*,COALESCE(a.specialty,p.specialty,s.specialty) specialty,s.hospital_id,"
                        "COALESCE(p.name,s.physician) physician,h.name hospital,h.booking_mode,h.confirm_window_h confirm_window_hours "
@@ -648,13 +655,21 @@ def list_bookings(id=Depends(identity)):
                 d["patient_name"]=patient_name(c,d["patient_id"]) if shown else None
                 d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
                 if shown: audit(c,actor,"secretary_view",d["id"])
-            out.append(d if role=="patient" else {k:d[k] for k in (STAFF_BOOKING_FIELDS if role=="staff" else SECRETARY_BOOKING_FIELDS)})
+            elif role=="doctor":
+                # §19: the treating doctor sees who their own submitted bookings are for. Each one is logged.
+                shown=d["state"] in DOCTOR_IDENTITY_STATES
+                d["patient_name"]=patient_name(c,d["patient_id"]) if shown else None
+                d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
+                if shown: audit(c,actor,"doctor_view",d["id"])
+            fields={"staff":STAFF_BOOKING_FIELDS,"secretary":SECRETARY_BOOKING_FIELDS,"doctor":DOCTOR_BOOKING_FIELDS}.get(role)
+            out.append(d if role=="patient" else {k:d[k] for k in fields})
         if role=="staff" and any(x.get("patient_name") for x in out):
             audit(c,actor,"view_patient_names",tenant)   # every view of names is logged (same rule as §14)
         return out
 @app.post("/bookings/{bid}/confirm")
 def confirm(bid:str,id=Depends(identity)):
     role,actor,tenant=id
+    if role=="doctor": fail(403,"The desk confirms and cancels bookings")   # §19
     if role not in DESK_ROLES: fail(403,"Provider confirmation required")
     init()
     with booking_operation() as c:
@@ -668,6 +683,7 @@ def confirm(bid:str,id=Depends(identity)):
 @app.post("/bookings/{bid}/cancel")
 def cancel(bid:str,id=Depends(identity)):
     role,actor,tenant=id; init()
+    if role=="doctor": fail(403,"The desk confirms and cancels bookings")   # §19
     if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
     with booking_operation() as c:
         b=c.execute("SELECT b.*,s.hospital_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=?",(bid,)).fetchone()
@@ -741,7 +757,7 @@ class AttendanceIn(BaseModel):
 @app.post("/bookings/{bid}/attendance")
 def record_attendance(bid:str,body:AttendanceIn,id=Depends(identity)):
     role,actor,tenant=id
-    if role not in DESK_ROLES: fail(403,"Staff only")
+    if role not in VISIT_ROLES: fail(403,"Staff only")
     init()
     with booking_operation() as c:
         b=c.execute("SELECT b.*,COALESCE(b.appt_starts_at,s.starts_at) appt_start FROM bookings b JOIN slots s ON s.id=b.slot_id "
@@ -1244,21 +1260,30 @@ PASSWORD_CHANGE_PATHS=frozenset({"/session","/account/password"})
 SEED_ACCOUNTS=[("p-a","patient",None,"Patient A"),("p-b","patient",None,"Patient B"),
                ("s-north","staff","north","North scheduling staff"),("s-central","staff","central","Central scheduling staff"),
                ("a-north","admin","north","North hospital admin"),("a-central","admin","central","Central hospital admin"),
-               ("sec-north","secretary","north","Dr. Demo A's secretary (North)")]
-ACCOUNTS_DDL="""CREATE TABLE IF NOT EXISTS {name}(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('patient','staff','secretary','admin')),
+               ("sec-north","secretary","north","Dr. Demo A's secretary (North)"),
+               ("doc-north","doctor","north","Dr. Demo A (North)")]
+ACCOUNTS_DDL="""CREATE TABLE IF NOT EXISTS {name}(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('patient','staff','secretary','admin','doctor')),
         tenant TEXT REFERENCES hospitals(id), name TEXT NOT NULL, login TEXT UNIQUE, phone TEXT, password_hash TEXT,
         must_change INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, created_by TEXT NOT NULL,
         CHECK((role='patient')=(tenant IS NULL)))"""
 def migrate_accounts(c):
     """§2.8, idempotent. `login` is unique and normalised (a phone as +639XXXXXXXXX, or a lower-case username)."""
     c.execute(ACCOUNTS_DDL.format(name="accounts"))
-    # §14 (G3): the role list gained 'secretary'. SQLite cannot alter a CHECK, so an older table is rebuilt once, in this
-    # transaction (nothing references accounts by foreign key; every row and id is kept).
+    # §14 (G3), §19 (G10): the role list gained 'secretary' and 'doctor'. SQLite cannot alter a CHECK, so an older table is
+    # rebuilt once, in this transaction (nothing references accounts by foreign key; every row and id is kept).
     ddl=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'").fetchone()[0]
-    if "'secretary'" not in ddl:
+    if "'secretary'" not in ddl or "'doctor'" not in ddl:
+        # §19: tables that point at accounts (secretary_doctors, doctor_accounts) would block the DROP, even deferred, so
+        # their rows are set aside and put back unchanged in the same transaction.
+        children=[t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                  if any(f[2]=="accounts" for f in c.execute(f"PRAGMA foreign_key_list('{t}')").fetchall())]
+        kept={t:[tuple(r) for r in c.execute(f"SELECT * FROM '{t}'")] for t in children}
+        for t in children: c.execute(f"DELETE FROM '{t}'")
         c.execute(ACCOUNTS_DDL.format(name="accounts_new"))
         c.execute("INSERT INTO accounts_new SELECT id,role,tenant,name,login,phone,password_hash,must_change,disabled,created,created_by FROM accounts")
         c.execute("DROP TABLE accounts"); c.execute("ALTER TABLE accounts_new RENAME TO accounts")
+        for t,rows in kept.items():
+            if rows: c.executemany(f"INSERT INTO '{t}' VALUES({','.join('?'*len(rows[0]))})",rows)
     now=time.time()
     for aid,role,tenant,name in SEED_ACCOUNTS:
         c.execute("INSERT OR IGNORE INTO accounts(id,role,tenant,name,created,created_by) VALUES(?,?,?,?,?,'seed')",(aid,role,tenant,name,now))
@@ -1306,7 +1331,9 @@ def migrate_secretaries(c):
         c.execute("INSERT OR IGNORE INTO secretary_doctors VALUES('sec-north','north','phy-dr-demo-a',?,'seed')",(time.time(),))
 def desk_may(c,role,actor,bid):
     """Staff act on every booking at their hospital (the caller has checked the hospital); a secretary only on the
-    bookings of a doctor assigned to them right now, so removing an assignment takes effect at once."""
+    bookings of a doctor assigned to them right now, so removing an assignment takes effect at once; a doctor (§19)
+    only on their own."""
+    if role=="doctor": return doctor_owns(c,actor,bid)
     if role!="secretary": return True
     return c.execute("SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND "+ASSIGNED_SQL,(bid,actor)).fetchone() is not None
 def patient_contact(c,patient_id):
@@ -1404,18 +1431,23 @@ def change_password(body:PasswordIn,request:Request,id=Depends(identity)):
     if not ok: fail(409,"Your account changed while you were doing this. Sign in again")
     return {"ok":True}
 # Hospital admins manage their own hospital's staff accounts (§2.8). Patients' accounts are never listed.
-STAFF_ACCOUNT_FIELDS=("id","role","name","login","disabled","must_change_password","created","doctors")
-HOSPITAL_ACCOUNT_ROLES=("staff","secretary")   # what a hospital admin creates and manages (§2.8, §14)
+STAFF_ACCOUNT_FIELDS=("id","role","name","login","disabled","must_change_password","created","doctors","physician")
+HOSPITAL_ACCOUNT_ROLES=("staff","secretary","doctor")   # what a hospital admin creates and manages (§2.8, §14, §19)
 def staff_account_view(r,c=None):
     doctors=None
     if r["role"]=="secretary" and c is not None:   # §14: the doctors this secretary works for, by roster name
         doctors=[{"id":d["physician_id"],"name":d["name"]} for d in c.execute(
             "SELECT d.physician_id,p.name FROM secretary_doctors d JOIN physicians p ON p.id=d.physician_id "
             "WHERE d.secretary_id=? AND d.hospital_id=? ORDER BY p.name,d.physician_id",(r["id"],r["tenant"]))]
+    physician=None
+    if r["role"]=="doctor" and c is not None:   # §19: the roster entry this doctor account is, by roster name
+        d=c.execute("SELECT d.physician_id,p.name FROM doctor_accounts d JOIN physicians p ON p.id=d.physician_id "
+                    "WHERE d.account_id=? AND d.hospital_id=?",(r["id"],r["tenant"])).fetchone()
+        physician={"id":d["physician_id"],"name":d["name"]} if d else None
     return {"id":r["id"],"role":r["role"],"name":r["name"],"login":r["login"],"disabled":bool(r["disabled"]),
-            "must_change_password":bool(r["must_change"]),"created":r["created"],"doctors":doctors}
+            "must_change_password":bool(r["must_change"]),"created":r["created"],"doctors":doctors,"physician":physician}
 def own_staff_account(c,tenant,aid,role=None):
-    r=c.execute("SELECT * FROM accounts WHERE id=? AND role IN ('staff','secretary') AND tenant=? AND login IS NOT NULL",(aid,tenant)).fetchone()
+    r=c.execute("SELECT * FROM accounts WHERE id=? AND role IN ('staff','secretary','doctor') AND tenant=? AND login IS NOT NULL",(aid,tenant)).fetchone()
     if r is not None and role is not None and r["role"]!=role: r=None
     if r is None: fail(404,"Account not found")
     return r
@@ -1424,7 +1456,8 @@ class StaffAccountIn(BaseModel):
     name:str=Field(min_length=1,max_length=80)
     login:str=Field(min_length=3,max_length=40)
     password:str=Field(min_length=1,max_length=200)
-    role:str=Field(default="staff",pattern=r"^(staff|secretary)$")   # §14: a doctor's secretary
+    role:str=Field(default="staff",pattern=r"^(staff|secretary|doctor)$")   # §14: a doctor's secretary; §19: a doctor
+    physician_id:str|None=Field(default=None,min_length=1,max_length=80)   # §19: required for a doctor, refused otherwise
 class TempPasswordIn(BaseModel):
     model_config=ConfigDict(extra="forbid")
     password:str=Field(min_length=1,max_length=200)
@@ -1433,7 +1466,7 @@ AccountId=PathParam(min_length=1,max_length=60)
 def list_staff_accounts(id=Depends(identity)):
     actor,tenant=real_admin(id); init()
     with tx() as c:
-        return [staff_account_view(r,c) for r in c.execute("SELECT * FROM accounts WHERE role IN ('staff','secretary') AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,)).fetchall()]
+        return [staff_account_view(r,c) for r in c.execute("SELECT * FROM accounts WHERE role IN ('staff','secretary','doctor') AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,)).fetchall()]
 @app.post("/admin/accounts",status_code=201)
 def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
     actor,tenant=real_admin(id); init()
@@ -1441,13 +1474,18 @@ def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
     if not name: fail(422,"Name is required")
     if not USER_RE.match(login): fail(422,"Username: 3 to 40 lower-case letters, digits, dots, dashes or underscores")
     if phone_shaped(login): fail(422,"A username cannot be a phone number")
+    if (body.role=="doctor")!=(body.physician_id is not None): fail(422,"A doctor account needs physician_id; other accounts take none")
     check_password_rules(body.password)
-    pw=hash_password(body.password); aid=f"{'sec' if body.role=='secretary' else 's'}-{tenant}-{secrets.token_hex(4)}"
+    pw=hash_password(body.password); aid=f"{ {'secretary':'sec','doctor':'doc'}.get(body.role,'s')}-{tenant}-{secrets.token_hex(4)}"
     with tx() as c:
+        if body.role=="doctor": check_doctor_link(c,tenant,body.physician_id)   # §19: own roster, one account per doctor
         if c.execute("SELECT 1 FROM accounts WHERE login=?",(login,)).fetchone(): fail(409,"This username is taken")
         c.execute("INSERT INTO accounts(id,role,tenant,name,login,password_hash,must_change,created,created_by) VALUES(?,?,?,?,?,?,1,?,?)",
                   (aid,body.role,tenant,name,login,pw,time.time(),actor))
-        audit(c,actor,"staff_account_created" if body.role=="staff" else "secretary_account_created","account:"+aid)
+        if body.role=="doctor":
+            c.execute("INSERT INTO doctor_accounts(account_id,hospital_id,physician_id,created,created_by) VALUES(?,?,?,?,?)",
+                      (aid,tenant,body.physician_id,time.time(),actor))
+        audit(c,actor,{"staff":"staff_account_created","secretary":"secretary_account_created","doctor":"doctor_account_created"}[body.role],"account:"+aid)
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 @app.post("/admin/accounts/{aid}/disable")
 def disable_staff_account(aid:str=AccountId,id=Depends(identity)):
@@ -1494,6 +1532,43 @@ def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
         if c.execute("DELETE FROM secretary_doctors WHERE secretary_id=? AND hospital_id=? AND physician_id=?",(aid,tenant,pid)).rowcount:
             audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
         return staff_account_view(own_staff_account(c,tenant,aid),c)
+
+# ---- §19 Doctor accounts (G10) ----
+# The treating doctor sees their own patients, at one hospital, through an allow-list.
+# A doctor account is one roster entry (hospital, physician_id). The doctor of a booking is the one it was made for (§4
+# appointment snapshot), else the slot's: the same rule as the secretary's (§14).
+DOCTOR_OWN_SQL=("EXISTS(SELECT 1 FROM doctor_accounts d WHERE d.account_id=? AND d.hospital_id=s.hospital_id "
+                "AND d.physician_id=COALESCE(b.appt_physician_id,s.physician_id))")
+def migrate_doctors(c):
+    """§19, idempotent: the link from a doctor account to its roster entry. Seeded once, when the table is created."""
+    new=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='doctor_accounts'").fetchone() is None
+    c.execute("""CREATE TABLE IF NOT EXISTS doctor_accounts(account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+        hospital_id TEXT NOT NULL REFERENCES hospitals(id), physician_id TEXT NOT NULL REFERENCES physicians(id),
+        created REAL NOT NULL, created_by TEXT NOT NULL, UNIQUE(hospital_id,physician_id))""")
+    if new and c.execute("SELECT 1 FROM affiliations WHERE hospital_id='north' AND physician_id='phy-dr-demo-a'").fetchone():
+        c.execute("INSERT OR IGNORE INTO doctor_accounts VALUES('doc-north','north','phy-dr-demo-a',?,'seed')",(time.time(),))
+def check_doctor_link(c,tenant,pid):
+    """§19: the doctor must be on the admin's own roster (else 404, as §14), and has at most one account there (409)."""
+    if not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone(): fail(404,"Doctor not found")
+    if c.execute("SELECT 1 FROM doctor_accounts WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone():
+        fail(409,"This doctor already has an account")
+def doctor_owns(c,actor,bid):
+    """§19: this booking is the doctor's own, at their hospital. Read on every request, like the secretary's assignment."""
+    return c.execute("SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND "+DOCTOR_OWN_SQL,(bid,actor)).fetchone() is not None
+DOCTOR_SLOT_FIELDS=("id","starts_at","time_label","fee_php","fresh","status")   # allow-list: times only, never who booked them
+@app.get("/doctor/schedule")
+def doctor_schedule(id=Depends(identity)):
+    """§19: the doctor's own published times at their hospital, today (Manila) and later, soonest first."""
+    role,actor,tenant=id
+    if role!="doctor": fail(403,"Doctor only")
+    init()
+    today=datetime.combine(manila_today(),datetime.min.time(),MANILA).timestamp()
+    with tx() as c:
+        expire(c)
+        ids=[r["id"] for r in c.execute("SELECT s.id FROM slots s JOIN doctor_accounts d ON d.hospital_id=s.hospital_id AND d.physician_id=s.physician_id "
+                                         "WHERE d.account_id=? AND s.hospital_id=? AND s.starts_at IS NOT NULL AND s.starts_at>=? ORDER BY s.starts_at,s.id",
+                                         (actor,tenant,today))]
+        return [{k:v for k,v in staff_slot(c,i).items() if k in DOCTOR_SLOT_FIELDS} for i in ids]
 
 # ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
 SEED_CLINICS=[
