@@ -77,6 +77,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 #msg{margin:8px 0;padding:0;font-weight:600;color:var(--ok)}
 #msg:not(:empty){padding:10px 14px;background:var(--ok-bg);border-radius:10px}
 #msg.err{color:var(--err);background:#fdecea}
+button.danger{background:var(--surface);color:var(--err);border-color:var(--err)}
+button.danger:hover{background:var(--surface-2)}
+#data-panel label,#data-panel input,#data-panel button,#data-panel li{max-width:100%;overflow-wrap:anywhere}
+.acct-form ul{flex-basis:100%;margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
 :root[data-theme=dark] #msg.err{background:#3a1512}
 /* Sections */
 #workspace>section{margin-top:34px}
@@ -355,6 +359,14 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <form id="register-form" class="acct-form" novalidate><h4>New patient? Create an account</h4><p id="register-note">For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.</p><label>Full name<input id="reg-name" autocomplete="name" maxlength="80"></label><label>Mobile number<input id="reg-phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="0917 123 4567"></label><label>Password (10 or more characters)<input id="reg-password" type="password" autocomplete="new-password" maxlength="200"></label><button id="reg-submit" type="submit">Create account</button></form>
 </div></details>
 <form id="pw-form" class="acct-form" novalidate hidden><h4 id="pw-h">Change your password</h4><p id="pw-note">Other devices signed in to this account are signed out.</p><label>Current password<input id="pw-current" type="password" autocomplete="current-password" maxlength="200"></label><label>New password (10 or more characters)<input id="pw-new" type="password" autocomplete="new-password" maxlength="200"></label><button id="pw-submit" type="submit">Change password</button></form>
+<!-- ---- §16 Data rights (G7): the patient's own data. Names no doctor, specialty or other health detail. ---- -->
+<details id="data-panel" class="acct-panel" hidden><summary>Your data</summary><div class="acct-forms">
+<div class="acct-form"><h4>Download my data</h4><p>Everything TrenovaHealth holds about you, in one file: your account, bookings, waitlist, saved doctors, queue numbers, messages and your own activity log. The file is made on this device and saved here; keep it somewhere safe.</p><button id="data-download" type="button">Download my data</button></div>
+<form id="delete-form" class="acct-form" novalidate hidden><h4>Delete my account</h4><p>This cannot be undone. Download your data first if you want a copy. Cancel any current booking or queue number before you delete.</p>
+<ul><li><strong>Erased:</strong> your name, mobile number and password, your waitlist, saved doctors and messages. You are signed out everywhere.</li><li><strong>Kept without your name or number:</strong> your past bookings and queue numbers, because hospitals need to count visits. Nothing links them to you.</li></ul>
+<label>Password<input id="delete-password" type="password" autocomplete="current-password" maxlength="200"></label><label>Type DELETE to confirm<input id="delete-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><button id="delete-submit" type="submit" class="danger">Delete my account</button></form>
+<p id="delete-persona" class="acct-form" hidden>Demo personas cannot be deleted. Create an account to try deleting one.</p>
+</div></details>
 </div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
@@ -451,7 +463,7 @@ async function req(ctx,path,method='GET',body){
   if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.'),{status});
   return v;
 }
-function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new'])$(id).value=''}
+function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new','delete-password','delete-confirm'])$(id).value=''}
 function clearWorkspace(text){
   clearPasswords();   // Codex #113: typed passwords never outlive the identity they were typed for (sign-out, switch, sign-in)
   clinicDraft=null;timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
@@ -524,6 +536,7 @@ function accountForms(){
   $('pw-form').hidden=!acct;
   $('pw-h').textContent=forced?'Set your own password to continue':'Change your password';
   $('pw-note').textContent=forced?'Your hospital gave you a temporary password. Choose your own before you continue; only you should know it.':'Other devices signed in to this account are signed out.';
+  dataPanel();
   const personas=demoPersonas;   // DA-152: a hosted site without the demo passcode has no personas at all
   $('persona').disabled=!personas;$('signin').hidden=!personas;$('persona-l').hidden=!personas;$('persona').hidden=!personas;
 }
@@ -560,6 +573,57 @@ $('pw-form').onsubmit=async e=>{
     adopt(s.v,'Password changed. Other devices signed in to this account were signed out.');
   }catch(err){if(seq===signinSeq)message('The password was not changed. Check the connection and try again.',true)}
   finally{$('pw-submit').disabled=false}
+};
+/* ---- §16 Data rights (G7): download my data, and delete my account (patients) ---- */
+const DELETE_WORD='DELETE';
+function dataPanel(){
+  const patient=!!(session&&session.role==='patient'&&!session.must_change_password),acct=patient&&!!session.account;
+  $('data-panel').hidden=!patient;if(!patient)$('data-panel').open=false;
+  $('delete-form').hidden=!acct;$('delete-persona').hidden=!patient||acct;   // a demo persona has no password to confirm with
+}
+// A Blob download: the file is made in this browser and nothing is stored on the server.
+function saveFile(name,text){
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=name;
+  if(document.body)document.body.append(a);a.click();if(a.remove)a.remove();
+  if(typeof setTimeout==='function')setTimeout(()=>URL.revokeObjectURL(url),1000);else URL.revokeObjectURL(url);
+}
+$('data-download').onclick=async()=>{
+  if(!session||session.role!=='patient')return;
+  const seq=signinSeq,who=session.persona,b=$('data-download');b.disabled=true;
+  try{
+    const {status,ok,v}=await call('/account/data','GET',undefined,who);
+    if(seq!==signinSeq||!session||session.persona!==who)return;   // signed out or switched meanwhile: never save it
+    if(status===401){signedOut('Signed out — sign in again.');return}
+    if(!ok){message(typeof v.detail==='string'?v.detail:'Your data could not be downloaded.',true);return}
+    saveFile('trenovahealth-my-data-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(v,null,2));
+    message('Your data was saved as a file on this device.');
+  }catch(err){if(seq===signinSeq)message('Your data could not be downloaded. Check the connection and try again.',true)}
+  finally{b.disabled=false}
+};
+$('delete-form').onsubmit=async e=>{
+  if(e&&e.preventDefault)e.preventDefault();
+  if(!session||!session.account||session.role!=='patient')return;
+  const seq=signinSeq,who=session.persona,password=$('delete-password').value;
+  if($('delete-confirm').value.trim()!==DELETE_WORD){message('Type DELETE in capital letters to confirm.',true);return}
+  if(!password){message('Enter your password to confirm.',true);return}
+  $('delete-password').value='';$('delete-submit').disabled=true;   // taken; cleared now, whatever the outcome
+  // Codex P2 on #116: on the same ordered chain as sign-in and sign-out, so a sign-in made meanwhile waits for this reply.
+  const run=signinChain.then(async()=>{
+    if(seq!==signinSeq)return;   // the visitor moved on before it was sent: nothing is sent
+    try{
+      const {status,ok,v}=await call('/account/delete','POST',{password},who);
+      if(seq!==signinSeq||!session||session.persona!==who)return;
+      if(status===401){signedOut('Signed out — sign in again.');return}
+      if(!ok){message(typeof v.detail==='string'?v.detail:'Your account was not deleted.',true);return}
+      ++signinSeq;
+      signedOut('Your account was deleted. Your name, number, waitlist, saved doctors and messages are erased; past bookings are kept without your name.');
+      $('msg').className='';
+    }catch(err){if(seq===signinSeq)message('Your account was not deleted. Check the connection and try again.',true)}
+    finally{$('delete-submit').disabled=false}
+  });
+  signinChain=run;
+  return run;
 };
 function signOut(){
   // Same ordered lifecycle as sign-in: the old workspace is gone at once, and a later sign-in waits

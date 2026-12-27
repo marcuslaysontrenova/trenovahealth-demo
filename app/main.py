@@ -367,8 +367,11 @@ def expire(c):
         c.execute("UPDATE bookings SET state=? WHERE id=?",(new,r['id'])); audit(c,"system",action,r['id'])
         time_opened(c,r["slot_id"])   # §12.6
 @contextmanager
-def booking_operation():
+def booking_operation(patient=None):
     """Commit system expiry even on expected HTTP rejection; no partial user writes.
+
+    `patient` (a patient's actor id) re-checks, inside this transaction, that the account still exists and is enabled
+    (§16.2, Codex P1 on #116): a request that passed identity() before the account was deleted or disabled creates nothing.
 
     BEGIN IMMEDIATE serializes expiry and booking mutations. The savepoint starts
     after the system cleanup, so rollback of a rejected operation preserves only
@@ -380,6 +383,7 @@ def booking_operation():
         expire(c)
         c.execute("SAVEPOINT booking_mutation")
         try:
+            if patient is not None: require_active_patient(c,patient)
             yield c
         except HTTPException as exc:
             c.execute("ROLLBACK TO SAVEPOINT booking_mutation")
@@ -391,6 +395,12 @@ def booking_operation():
     if rejection is not None:
         raise rejection
 
+def require_active_patient(c,actor):
+    """§16.2: the account behind a patient write, read under the write's own lock. Deleted or disabled -> 401, as an
+    expired session would be. A demo persona is a seeded account with no password; any other account needs one."""
+    r=c.execute("SELECT disabled,password_hash FROM accounts WHERE id=?",(actor,)).fetchone()
+    if r is None or r["disabled"] or (not r["password_hash"] and actor not in demo_actors()):
+        fail(401,"Session expired or signed out; sign in again")
 def live_session(token):
     """The persona behind an unexpired, unrevoked session token, else None. The token itself is never stored.
     A hosted server accepts only sessions issued in hosted mode (passcode checked); a passwordless local
@@ -591,7 +601,7 @@ def hold(body:Hold,id=Depends(identity)):
     role,actor,tenant=id
     if role!="patient": fail(403,"Patient only")
     init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         prior=c.execute("SELECT * FROM bookings WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
         if prior:
             if prior["slot_id"]!=body.slot_id: fail(409,"Idempotency key used for different slot")
@@ -685,7 +695,7 @@ def cancel(bid:str,id=Depends(identity)):
     role,actor,tenant=id; init()
     if role=="doctor": fail(403,"The desk confirms and cancels bookings")   # §19
     if role not in BOOKING_ROLES: fail(403,"Hospital admin cannot manage bookings")
-    with booking_operation() as c:
+    with booking_operation(actor if role=="patient" else None) as c:
         b=c.execute("SELECT b.*,s.hospital_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=?",(bid,)).fetchone()
         if not b or (role=="patient" and b["patient_id"]!=actor) or (role in DESK_ROLES and (b["hospital_id"]!=tenant or not desk_may(c,role,actor,bid))): fail(404,"Booking not found")
         if b["state"]=="canceled": return {"id":bid,"state":"canceled"}
@@ -706,7 +716,7 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
     role,actor,tenant=id
     if role!="patient": fail(403,"Patient only")
     init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         prior=c.execute("SELECT * FROM bookings WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
         if prior:
             if prior["rescheduled_from"]!=bid or prior["slot_id"]!=body.slot_id: fail(409,"Idempotency key used for different slot")
@@ -795,7 +805,7 @@ def submit(bid:str,id=Depends(identity)):
     role,actor,tenant=id
     if role!="patient": fail(403,"Patient only")
     init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         b=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
         if not b: fail(404,"Booking not found")
         if b["state"] in ("requested","confirmed"): return rowdict(b)
@@ -1070,7 +1080,7 @@ def waitlist_view(c,entry_id):
 @app.post("/waitlist",status_code=201)
 def join_waitlist(body:WaitIn,response:Response,id=Depends(identity)):
     actor=patient_only(id); init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         prior=c.execute("SELECT * FROM waitlist WHERE patient_id=? AND idem=?",(actor,body.idempotency_key)).fetchone()
         if prior:
             if (prior["hospital_id"],prior["physician_id"])!=(body.hospital_id,body.physician_id): fail(409,"Idempotency key reused with different details")
@@ -1097,7 +1107,7 @@ def list_waitlist(id=Depends(identity)):
 @app.post("/waitlist/{wid}/leave")
 def leave_waitlist(wid:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
     actor=patient_only(id); init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         w=c.execute("SELECT * FROM waitlist WHERE id=? AND patient_id=?",(wid,actor)).fetchone()
         if not w: fail(404,"Waitlist entry not found")
         if w["state"]=="waiting":
@@ -1122,7 +1132,7 @@ def list_favourites(id=Depends(identity)):
 @app.put("/favourites/{hospital_id}/{pid}",status_code=201)
 def save_favourite(response:Response,hospital_id:str=FavHospital,pid:str=DoctorId,id=Depends(identity)):
     actor=patient_only(id); init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         f=c.execute("SELECT * FROM favourites WHERE patient_id=? AND hospital_id=? AND physician_id=?",(actor,hospital_id,pid)).fetchone()
         if f:
             response.status_code=200
@@ -1138,7 +1148,7 @@ def save_favourite(response:Response,hospital_id:str=FavHospital,pid:str=DoctorI
 @app.delete("/favourites/{hospital_id}/{pid}",status_code=204)
 def remove_favourite(hospital_id:str=FavHospital,pid:str=DoctorId,id=Depends(identity)):
     actor=patient_only(id); init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         f=c.execute("SELECT id FROM favourites WHERE patient_id=? AND hospital_id=? AND physician_id=?",(actor,hospital_id,pid)).fetchone()
         if f:
             c.execute("DELETE FROM favourites WHERE id=?",(f["id"],)); audit(c,actor,"favourite_remove",f["id"])
@@ -1533,6 +1543,172 @@ def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
             audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 
+# ---- §16 Data rights (G7; DA-101, DA-52): see, export and delete my data; retention built, periods set by the owner ----
+# Every table that holds a patient's id, the column that holds it, the key it has in the export, and what deletion does.
+# tests/test_data_rights.py fails when a table gains a `patient_id` column that is not listed here, so new personal data
+# cannot be left out of the export or the erasure.
+PATIENT_DATA={
+    "accounts":("id","account","erase"),            # name, phone, login and password removed; the row stays, disabled
+    "bookings":("patient_id","bookings","anonymise"),
+    "queue_tickets":("patient_id","queue_tickets","anonymise"),
+    "waitlist":("patient_id","waitlist","delete"),
+    "favourites":("patient_id","saved_doctors","delete"),
+    "outbox":("recipient","messages","delete"),
+    "audit":("actor","audit","anonymise"),          # actor replaced; the trail and its counts stay
+}
+# Columns never exported: a secret, or another person's id (the staff member who recorded a visit).
+EXPORT_HIDDEN={"accounts":{"password_hash"},"bookings":{"attendance_by"}}
+ANON_PREFIX="anon-"         # a tombstone: a random id that belongs to nobody
+ERASED_ACTOR="erased"       # the audit actor of every row a deleted or anonymised patient made
+DELETED_NAME="Deleted account"
+DELETE_MAX_FAILS=5          # wrong passwords per account per SIGNIN_WINDOW before deletion is refused for a while
+RETENTION_ENV=("TRENOVAHEALTH_RETENTION_MESSAGES_DAYS","TRENOVAHEALTH_RETENTION_BOOKINGS_DAYS")
+def tombstone(): return ANON_PREFIX+secrets.token_hex(8)
+def demo_actors(): return {v[1] for v in DEMO.values()}
+def export_rows(c,table,aid):
+    col=PATIENT_DATA[table][0]; hidden=EXPORT_HIDDEN.get(table,set())
+    return [{k:v for k,v in dict(r).items() if k not in hidden} for r in c.execute(f"SELECT * FROM {table} WHERE {col}=? ORDER BY rowid",(aid,))]
+def export_data(c,aid):
+    """§16.1: everything held about one patient. Every column of every PATIENT_DATA row (except EXPORT_HIDDEN), so a new
+    column is exported by default, plus the names a person needs to read it. Times are UTC epoch seconds."""
+    out={"format":"trenovahealth-my-data/1","generated_at":iso_utc(time.time()),"times":"UTC epoch seconds",
+         "synthetic_demo":True,"not_included":["session records (security tokens, stored only as hashes)"]}
+    for table,(col,key,_) in PATIENT_DATA.items():
+        rows=export_rows(c,table,aid)
+        if table=="accounts":
+            out[key]=rows[0] if rows else None; continue
+        for r in rows:   # readable names for ids; the ids stay
+            if table=="bookings":
+                v=c.execute("SELECT COALESCE(p.name,s.physician) doctor,COALESCE(a.specialty,p.specialty,s.specialty) specialty,h.name hospital "
+                            "FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN hospitals h ON h.id=s.hospital_id LEFT JOIN physicians p ON p.id=b.appt_physician_id "
+                            "LEFT JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=b.appt_physician_id WHERE b.id=?",(r["id"],)).fetchone()
+                r.update(dict(v)); r["appointment_time"]=time_label({"starts_at":r["appt_starts_at"],"start_label":r["appt_start_label"]})
+            elif table in ("waitlist","favourites"):
+                v=c.execute("SELECT p.name doctor,h.name hospital FROM physicians p, hospitals h WHERE p.id=? AND h.id=?",(r["physician_id"],r["hospital_id"])).fetchone()
+                if v: r.update(dict(v))
+            elif table=="queue_tickets":
+                v=c.execute("SELECT k.name clinic,h.name hospital FROM opd_clinics k JOIN hospitals h ON h.id=k.hospital_id WHERE k.id=?",(r["clinic_id"],)).fetchone()
+                if v: r.update(dict(v))
+        out[key]=rows
+    return out
+@app.get("/account/data")
+def my_data(id=Depends(identity)):
+    """§16.1: the signed-in patient's own data, as one JSON document. Patients only; nobody can export someone else's."""
+    actor=patient_only(id); init()
+    with tx() as c:
+        expire(c)
+        doc=export_data(c,actor)
+        audit(c,actor,"data_export","account:"+actor)   # logged after reading, so it shows in the next export
+    return doc
+def booking_message_ids(c,bid):
+    """The outbox rows that name a booking (a reminder: booking_id and dedupe_key). They go when the booking is anonymised."""
+    return {r[0] for r in c.execute("SELECT id FROM outbox WHERE booking_id=? OR instr(dedupe_key,?)>0",(bid,bid))}
+def anonymise_bookings(c,ids):
+    """Each booking gets its own tombstone, so anonymised rows cannot be grouped back into one person's history. The
+    link between moves is cut both ways, and the audit rows the patient made about it lose their actor."""
+    for bid in ids:
+        old=c.execute("SELECT patient_id FROM bookings WHERE id=?",(bid,)).fetchone()["patient_id"]
+        c.execute("UPDATE bookings SET rescheduled_from=NULL WHERE rescheduled_from=?",(bid,))
+        # Codex P2 on #116: a message about this booking (a reminder) names it and its patient; it goes with the link.
+        for mid in booking_message_ids(c,bid): c.execute("DELETE FROM outbox WHERE id=?",(mid,))
+        c.execute("UPDATE bookings SET patient_id=?,idem=id,rescheduled_from=NULL WHERE id=?",(tombstone(),bid))
+        c.execute("UPDATE audit SET actor=? WHERE entity=? AND actor=?",(ERASED_ACTOR,bid,old))
+    return len(ids)
+def anonymise_tickets(c,ids):
+    for tid in ids:
+        old=c.execute("SELECT patient_id FROM queue_tickets WHERE id=?",(tid,)).fetchone()["patient_id"]
+        t=tombstone()
+        c.execute("UPDATE queue_tickets SET patient_id=?,issued_by=?,idem=id WHERE id=?",(t,t,tid))
+        c.execute("UPDATE audit SET actor=? WHERE entity=? AND actor=?",(ERASED_ACTOR,tid,old))
+    return len(ids)
+def live_items(c,aid):
+    """(live bookings, active queue numbers): what must be cancelled before an account can be deleted."""
+    b=c.execute("SELECT count(*) FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.patient_id=? AND "+STILL_ACTIVE_SQL,(aid,time.time())).fetchone()[0]
+    t=c.execute("SELECT count(*) FROM queue_tickets WHERE patient_id=? AND state IN ('waiting','called') AND day>=?",(aid,manila_today().isoformat())).fetchone()[0]
+    return b,t
+def erase_patient(c,aid):
+    """§16.2: erase one patient's personal data. Caller holds BEGIN IMMEDIATE and has checked live_items()."""
+    r=c.execute("SELECT phone,login FROM accounts WHERE id=?",(aid,)).fetchone()
+    # Their own rows first, so every message addressed to them is counted here (anonymising a booking deletes its reminders too).
+    removed={t:c.execute(f"DELETE FROM {t} WHERE {PATIENT_DATA[t][0]}=?",(aid,)).rowcount for t in ("waitlist","favourites","outbox")}
+    kept_b=anonymise_bookings(c,[x["id"] for x in c.execute("SELECT id FROM bookings WHERE patient_id=?",(aid,)).fetchall()])
+    kept_t=anonymise_tickets(c,[x["id"] for x in c.execute("SELECT id FROM queue_tickets WHERE patient_id=?",(aid,)).fetchall()])
+    c.execute("UPDATE audit SET actor=? WHERE actor=?",(ERASED_ACTOR,aid))
+    if r and r["login"]:   # failed sign-ins are logged under a hash of the number, which can be reversed by trying every number
+        c.execute("UPDATE audit SET entity='login:erased' WHERE action='signin_fail' AND entity=?",("login:"+token_hash(r["login"])[:16],))
+    c.execute("UPDATE accounts SET name=?,phone=NULL,login=NULL,password_hash=NULL,must_change=0,disabled=1 WHERE id=?",(DELETED_NAME,aid))
+    revoke_account_sessions(c,aid)
+    return {"bookings_kept_anonymous":kept_b,"queue_numbers_kept_anonymous":kept_t,"waitlist_removed":removed["waitlist"],
+            "saved_doctors_removed":removed["favourites"],"messages_removed":removed["outbox"]}
+class DeleteAccountIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    password:str=Field(min_length=1,max_length=200)
+@app.post("/account/delete")
+def delete_account(body:DeleteAccountIn,id=Depends(identity)):
+    """§16.2 order: role -> demo persona -> lockout -> password (PBKDF2 outside any transaction) -> compare-and-set and
+    live-item check under BEGIN IMMEDIATE -> erase, revoke every session, audit."""
+    role,actor,tenant=id
+    if role!="patient": fail(403,"Only a patient account can be deleted here")
+    init()
+    r=account_row(actor)
+    if actor in demo_actors() or r is None or not r["password_hash"]: fail(409,"Demo personas cannot be deleted")
+    c=connect()
+    try: fails=c.execute("SELECT count(*) FROM audit WHERE action='account_delete_fail' AND actor=? AND ts>?",(actor,time.time()-SIGNIN_WINDOW)).fetchone()[0]
+    finally: c.close()
+    if fails>=DELETE_MAX_FAILS: fail(429,"Too many wrong passwords; try again later")
+    if not passcode_ok(body.password,r["password_hash"]):
+        with tx() as c: audit(c,actor,"account_delete_fail","account:"+actor)
+        fail(403,"Password is wrong")
+    with booking_operation(actor) as c:
+        now=c.execute("SELECT password_hash,disabled FROM accounts WHERE id=?",(actor,)).fetchone()
+        if now is None or now["disabled"] or now["password_hash"]!=r["password_hash"]: fail(409,"Your account changed while you were doing this. Sign in again")
+        b,t=live_items(c,actor)
+        if b or t:
+            todo=[x for x in (f"{b} booking{'s' if b!=1 else ''}" if b else "",f"{t} queue number{'s' if t!=1 else ''}" if t else "") if x]
+            fail(409,"Cancel your "+" and ".join(todo)+" first, then delete your account")
+        result=erase_patient(c,actor)
+        audit(c,actor,"account_deleted","account:"+actor)   # the id of a nameless, disabled row: no personal data
+    # No Set-Cookie (Codex P2 on #116): every session of the account is revoked above, so the old cookie is already dead. A
+    # cookie-clearing header in a late reply could otherwise wipe a newer sign-in made in this browser meanwhile.
+    return {"deleted":True,**result}
+def retention_days(name):
+    """§16.3: a retention period in whole days from the environment. Unset or empty: None (do nothing; the period is the
+    owner's decision). Anything else that is not a whole number of at least 1 is refused, never guessed."""
+    raw=os.environ.get(name,"").strip()
+    if not raw: return None
+    if not re.fullmatch(r"[0-9]{1,5}",raw) or int(raw)<1: raise ValueError(f"{name} must be a whole number of days, at least 1 (got {raw!r})")
+    return int(raw)
+def apply_retention(c,messages_days,bookings_days,now=None,dry_run=False):
+    """§16.3. Caller holds BEGIN IMMEDIATE. A None period does nothing. Returns the counts (a dry run changes nothing).
+    - messages_days: delete simulated messages, and waitlist entries that have ended, older than that;
+    - bookings_days: anonymise bookings that have ended and queue numbers from past days, older than that."""
+    now=now if now is not None else time.time()
+    out={"messages":0,"waitlist":0,"bookings":0,"queue_tickets":0}
+    ids,tids,msgs=[],[],set()   # msgs: outbox ids, once each, whichever period selects them (Codex P2 on #116)
+    if messages_days is not None:
+        cut=now-messages_days*86400
+        msgs|={r[0] for r in c.execute("SELECT id FROM outbox WHERE created<?",(cut,))}
+        out["waitlist"]=c.execute("SELECT count(*) FROM waitlist WHERE state<>'waiting' AND updated<?",(cut,)).fetchone()[0]
+    if bookings_days is not None:
+        cut=now-bookings_days*86400
+        ids=[r["id"] for r in c.execute("SELECT b.id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.patient_id NOT LIKE ? AND NOT "+STILL_ACTIVE_SQL+
+                                        " AND MAX(b.created,COALESCE(b.appt_starts_at,s.starts_at,b.created))<? ORDER BY b.id",(ANON_PREFIX+"%",now,cut))]
+        day=datetime.fromtimestamp(cut,MANILA).date().isoformat()
+        tids=[r["id"] for r in c.execute("SELECT id FROM queue_tickets WHERE source='app' AND patient_id NOT LIKE ? AND day<? AND day<? ORDER BY id",
+                                         (ANON_PREFIX+"%",day,manila_today(now).isoformat()))]
+        for bid in ids: msgs|=booking_message_ids(c,bid)   # anonymising a booking deletes the messages that name it
+        out["bookings"],out["queue_tickets"]=len(ids),len(tids)
+    out["messages"]=len(msgs)
+    if not dry_run:
+        if messages_days is not None:
+            cut=now-messages_days*86400
+            c.execute("DELETE FROM outbox WHERE created<?",(cut,))
+            c.execute("DELETE FROM waitlist WHERE state<>'waiting' AND updated<?",(cut,))
+        anonymise_bookings(c,ids); anonymise_tickets(c,tids)
+    if not dry_run and (messages_days is not None or bookings_days is not None):
+        audit(c,"system:retention","retention_applied",",".join(f"{k}={v}" for k,v in out.items()))
+    return out
+
 # ---- §19 Doctor accounts (G10) ----
 # The treating doctor sees their own patients, at one hospital, through an allow-list.
 # A doctor account is one roster entry (hospital, physician_id). The doctor of a booking is the one it was made for (§4
@@ -1697,7 +1873,7 @@ def queue_board(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Qu
 @app.post("/queue/tickets",status_code=201)
 def take_ticket(body:TicketIn,response:Response,id=Depends(identity)):
     actor=patient_only(id); init(); day=parse_day(body.date)
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         old=c.execute("SELECT * FROM queue_tickets WHERE issued_by=? AND idem=?",(actor,body.idempotency_key)).fetchone()
         if old:
             if old["clinic_id"]!=body.clinic_id or old["day"]!=day.isoformat(): fail(409,"Idempotency key reused with a different request")
@@ -1729,7 +1905,7 @@ def my_ticket(tid:str=TicketId,id=Depends(identity)):
 @app.post("/queue/tickets/{tid}/cancel")
 def cancel_ticket(tid:str=TicketId,id=Depends(identity)):
     actor=patient_only(id); init()
-    with booking_operation() as c:
+    with booking_operation(actor) as c:
         t=own_ticket(c,actor,tid)
         if t["state"]=="cancelled": return ticket_view(c,t)
         if t["state"]!="waiting": fail(409,"Ticket is "+t["state"])
