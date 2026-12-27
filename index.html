@@ -359,6 +359,7 @@ const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
 let generation=0;
 let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
 let timers=[];  // live hold countdowns for the current view
+let visitTimer=null,visitDue=0;   // §4a: one refresh when the next visit button becomes allowed (Codex #109)
 let queueClinic=null;   // the clinic and day the desk is looking at; kept across refreshes for the same person only
 let queueCtx=null,queueSeen='',queueSeq=0,queueBusy=false;   // queueSeq: only the latest load may render (Codex #106)   // the queue's live-refresh context and the last data it rendered
 let actionsInFlight=0;   // buttons whose request is still out; the queue's live refresh waits for them
@@ -422,7 +423,7 @@ async function req(ctx,path,method='GET',body){
   return v;
 }
 function clearWorkspace(text){
-  timers=[];
+  timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
@@ -717,6 +718,27 @@ const STATE={held:'Not booked yet — finish booking to keep this time',requeste
   confirmed:'Confirmed',canceled:'Cancelled — the time was released',expired:'Not booked — the 2-minute hold ran out and the time was released',
   unanswered:'Not answered — the hospital did not reply in time, so the time was released. Please book another time.',
   rescheduled:'Moved to another time (see the new booking)'};
+// §4a (G1b-2): what happened at the visit. Staff record it; the server is the authority on what is allowed when.
+const VISIT={arrived:'Arrived — checked in at the desk',seen:'Seen by the doctor',no_show:'Did not attend'};
+const VISIT_PATIENT={...VISIT,no_show:'Recorded as not attended. If this is wrong, tell the hospital desk.'};
+const VISIT_NEXT={'':['arrived','seen','no_show'],arrived:['seen'],no_show:['arrived','seen'],seen:[]};
+const VISIT_BUTTON={arrived:'Arrived',seen:'Seen',no_show:'No-show'};
+function visitActions(ctx,item){
+  const start=item.starts_at==null?null:Date.parse(item.starts_at)/1000, now=Date.now()/1000;
+  // A screen left open must offer a button when its window opens: refresh at the next boundary (at most 6 h ahead,
+  // then re-checked), so a desk never waits for a manual reload to record No-show (Codex #109).
+  const next=start==null?null:[start-2*3600,start].find(t=>t>now);
+  if(next!=null&&typeof setTimeout==='function'){
+    const ms=Math.min((next-now)*1000+500,6*3600e3);
+    if(!visitTimer||Date.now()+ms<visitDue){
+      if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);
+      visitDue=Date.now()+ms;visitTimer=setTimeout(()=>{visitTimer=null;if(current(ctx))refresh()},ms);
+    }
+  }
+  if(start==null||now<start-2*3600)return [];   // the window opens 2 hours before the appointment
+  return VISIT_NEXT[item.attendance||''].filter(a=>a!=='no_show'||now>=start).map(a=>action(ctx,VISIT_BUTTON[a],async()=>{
+    await req(ctx,'/bookings/'+item.id+'/attendance','POST',{status:a});return 'Recorded: '+VISIT[a].toLowerCase()+'.'},false,'Record booking '+item.id.slice(0,8)+' as '+VISIT_BUTTON[a].toLowerCase()));
+}
 const STAFF_STATE={held:'Patient is still booking (2-minute hold)',requested:'Request — confirm or decline before the deadline'};
 function modeText(h){return h.booking_mode==='request'
   ?'Bookings are requests: the hospital answers within '+plural(h.confirm_window_hours,'hour','hours')+' (or before the appointment)'
@@ -763,6 +785,7 @@ function bookingRow(ctx,item,slots){
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
   const cd=countdown(ctx,item);if(cd)left.append(cd);
+  if(item.attendance){let v=el('p',(patient?VISIT_PATIENT:VISIT)[item.attendance]||item.attendance);v.className=item.attendance==='no_show'?'state-ended':'state-confirmed';left.append(v)}
   if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'));
   let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
   row.append(left);
@@ -770,10 +793,11 @@ function bookingRow(ctx,item,slots){
   if(patient&&item.state==='held')ops.append(action(ctx,'Finish booking',async()=>submittedText(await req(ctx,'/bookings/'+item.id+'/submit','POST')),false,'Finish booking '+item.id.slice(0,8)));
   if(staff&&item.state==='requested')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)),
     action(ctx,'Decline',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Request declined. The time is open again.'},false,'Decline booking '+item.id.slice(0,8)));
-  if(LIVE.includes(item.state)&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
+  if(staff&&item.state==='confirmed')ops.append(...visitActions(ctx,item));
+  if(LIVE.includes(item.state)&&!item.attendance&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
   const past=item.starts_at!=null&&Date.parse(item.starts_at)<=Date.now();   // a visit that has happened cannot be moved (#84)
-  if(patient&&LIVE.includes(item.state)&&past)ops.append(el('p','This appointment time has passed.'));
-  if(patient&&LIVE.includes(item.state)&&!past){
+  if(patient&&LIVE.includes(item.state)&&past&&!item.attendance)ops.append(el('p','This appointment time has passed.'));
+  if(patient&&LIVE.includes(item.state)&&!past&&!item.attendance){
     const targets=slots.filter(x=>x.availability==='available'&&x.id!==item.slot_id);
     if(targets.length){
       const pick=select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital]));
@@ -1094,7 +1118,7 @@ async function refresh(successMessage=''){
   if(!session){clearWorkspace('Sign in to see this.');return}
   const ctx={generation:++generation,persona:session.persona,specialty:$('specialty').value,city:$('city').value};
   const r=role(ctx.persona);
-  timers=[];
+  timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
   // Remove old identities, query results and controls before making network requests.
   $('slots').replaceChildren(el('p','Loading appointments…'));
   $('bookings').replaceChildren(el('p','Loading bookings…'));

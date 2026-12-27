@@ -36,7 +36,7 @@ SIGNIN_WINDOW=900
 API_DOCS=frozenset({"/docs","/redoc","/openapi.json","/docs/oauth2-redirect"})
 BOOKING_ROLES=("patient","staff")
 # §2.7: the only booking fields a non-patient may receive. An allow-list, so a new column is private by default.
-STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label")   # allow-list: a new role gets no booking access until it is added here
+STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label","attendance","attendance_at")   # allow-list: a new role gets no booking access until it is added here
 def auth_mode():
     """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
     m=os.environ.get("TRENOVAHEALTH_AUTH_MODE","local").strip().lower()
@@ -114,6 +114,7 @@ def init():
                 s.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'local'")
             migrate_bookings(s)
             migrate_confirm_mode(s)
+            migrate_attendance(s)
             migrate_slots(s)
             for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
                 if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
@@ -409,7 +410,8 @@ def identity(request: Request, x_demo_persona: str|None=Header(None), x_session_
     if auth_mode()!="local": fail(401,"Sign in required")      # A13: no header bypass outside local mode
     if x_demo_persona not in DEMO: fail(401,"Local demo persona required")
     return DEMO[x_demo_persona]
-def rowdict(row): return {k:v for k,v in dict(row).items() if k not in APPT_COLS} if row else None   # internal snapshot stays internal
+INTERNAL_BOOKING_COLS=APPT_COLS+("attendance_by",)   # the appointment snapshot and who recorded a visit stay internal
+def rowdict(row): return {k:v for k,v in dict(row).items() if k not in INTERNAL_BOOKING_COLS} if row else None
 @asynccontextmanager
 async def lifespan(app):
     # A01: migrate and seed at startup, so a broken schema stops the server instead of failing a later click.
@@ -614,7 +616,7 @@ def list_bookings(id=Depends(identity)):
                        "WHERE "+where+" ORDER BY b.created DESC",(arg,)).fetchall()
         out=[]
         for r in rows:
-            d=dict(r); d.pop("appt_physician_id")
+            d=dict(r); d.pop("appt_physician_id"); d.pop("attendance_by")   # §4a: who recorded a visit is audited, not shown
             slot={"starts_at":d.pop("appt_starts_at"),"start_label":d.pop("appt_start_label")}
             d["starts_at"]=iso_utc(slot["starts_at"]); d["time_label"]=time_label(slot)
             # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so
@@ -643,6 +645,7 @@ def cancel(bid:str,id=Depends(identity)):
         if not b or (role=="patient" and b["patient_id"]!=actor) or (role=="staff" and b["hospital_id"]!=tenant): fail(404,"Booking not found")
         if b["state"]=="canceled": return {"id":bid,"state":"canceled"}
         if b["state"] not in LIVE_STATES: fail(409,"Booking not cancelable")
+        if b["attendance"]: fail(409,"Visit already recorded")   # §4a: a recorded visit is history
         c.execute("UPDATE bookings SET state='canceled' WHERE id=?",(bid,)); audit(c,actor,"cancel",bid)
         time_opened(c,b["slot_id"])   # §12.6
         return {"id":bid,"state":"canceled"}
@@ -667,6 +670,7 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         src=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
         if not src: fail(404,"Booking not found")
         if src["state"] not in LIVE_STATES: fail(409,"Booking not reschedulable")
+        if src["attendance"]: fail(409,"Visit already recorded")   # §4a
         # A past appointment no longer counts toward the cap, so moving it forward would create an extra active
         # booking (Codex, #84/#85). A visit whose time has passed cannot be moved.
         if is_past(c.execute("SELECT starts_at FROM slots WHERE id=?",(src["slot_id"],)).fetchone() or {"starts_at":None}): fail(409,"Appointment time has passed")
@@ -692,6 +696,39 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
         time_opened(c,src["slot_id"])   # §12.6: the old time is released
         return {"from":{"id":bid,"state":"rescheduled"},"booking":rowdict(c.execute("SELECT * FROM bookings WHERE id=?",(nid,)).fetchone())}
 # ---- §6a Booking confirmation (G1b, DA-126): the hold is checkout; the hospital's mode decides what submit does.
+# ---- §4a Attendance after the visit (G1b-2, B5): a field on a confirmed booking, set by the hospital's staff.
+ATTENDANCE_NEXT={None:{"arrived","seen","no_show"},"arrived":{"seen"},"no_show":{"arrived","seen"},"seen":set()}
+CHECKIN_EARLY=2*3600   # a visit can be recorded from 2 hours before the appointment
+def migrate_attendance(c):
+    """§4a, idempotent: attendance, when it was recorded, and by whom (internal; the audit row is the record)."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(bookings)")}
+    if "attendance" not in cols:
+        c.execute("ALTER TABLE bookings ADD COLUMN attendance TEXT CHECK(attendance IN ('arrived','seen','no_show'))")
+    if "attendance_at" not in cols: c.execute("ALTER TABLE bookings ADD COLUMN attendance_at REAL")
+    if "attendance_by" not in cols: c.execute("ALTER TABLE bookings ADD COLUMN attendance_by TEXT")
+class AttendanceIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    status:str=Field(pattern=r"^(arrived|seen|no_show)$")
+@app.post("/bookings/{bid}/attendance")
+def record_attendance(bid:str,body:AttendanceIn,id=Depends(identity)):
+    role,actor,tenant=id
+    if role!="staff": fail(403,"Staff only")
+    init()
+    with booking_operation() as c:
+        b=c.execute("SELECT b.*,COALESCE(b.appt_starts_at,s.starts_at) appt_start FROM bookings b JOIN slots s ON s.id=b.slot_id "
+                    "WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
+        if not b: fail(404,"Booking not found")
+        view=lambda r:{"id":bid,"state":"confirmed","attendance":r["attendance"],"attendance_at":r["attendance_at"]}
+        if b["state"]!="confirmed": fail(409,"Only a confirmed booking has a visit to record")
+        if b["attendance"]==body.status: return view(b)
+        start=b["appt_start"]
+        if start is None: fail(409,"Appointment time is not published")
+        if body.status not in ATTENDANCE_NEXT[b["attendance"]]: fail(409,f"Cannot change {b['attendance']} to {body.status}")
+        if body.status=="no_show" and not time_passed(start): fail(409,"A no-show can only be recorded after the appointment time")
+        if not time_passed(start-CHECKIN_EARLY): fail(409,"Too early: a visit can be recorded from 2 hours before the appointment")
+        c.execute("UPDATE bookings SET attendance=?,attendance_at=?,attendance_by=? WHERE id=?",(body.status,time.time(),actor,bid))
+        audit(c,actor,"attendance_"+body.status,bid)
+        return view(c.execute("SELECT attendance,attendance_at FROM bookings WHERE id=?",(bid,)).fetchone())
 def submit_booking(c,bid,actor):
     """Move a held booking on: 'auto' hospitals confirm a verified time at once; 'request' hospitals get until
     min(now + window, appointment start) to answer. Caller holds BEGIN IMMEDIATE. Returns the new state."""
