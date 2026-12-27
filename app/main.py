@@ -93,6 +93,19 @@ def init():
         -- N15: a patient's saved doctors. Private to that patient (directive #11): a saved oncologist reveals a condition.
         CREATE TABLE IF NOT EXISTS favourites(id TEXT PRIMARY KEY, patient_id TEXT NOT NULL, hospital_id TEXT NOT NULL REFERENCES hospitals(id),
           physician_id TEXT NOT NULL REFERENCES physicians(id), created REAL NOT NULL, UNIQUE(patient_id,hospital_id,physician_id));
+        -- §15 virtual OPD queue (government hospitals): clinics with a daily capacity, and numbered tickets.
+        CREATE TABLE IF NOT EXISTS opd_clinics(id TEXT PRIMARY KEY, hospital_id TEXT NOT NULL REFERENCES hospitals(id), name TEXT NOT NULL,
+          weekdays TEXT NOT NULL, capacity INTEGER NOT NULL CHECK(capacity BETWEEN 1 AND 500),
+          walk_in_reserve INTEGER NOT NULL DEFAULT 0 CHECK(walk_in_reserve>=0 AND walk_in_reserve<=capacity),
+          opens_at TEXT NOT NULL DEFAULT '18:00', requirements TEXT NOT NULL DEFAULT '', updated REAL NOT NULL, updated_by TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS queue_tickets(id TEXT PRIMARY KEY, clinic_id TEXT NOT NULL REFERENCES opd_clinics(id), day TEXT NOT NULL,
+          ticket_no INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('app','walk_in')), patient_id TEXT,
+          state TEXT NOT NULL CHECK(state IN ('waiting','called','done','no_show','cancelled')), reference TEXT NOT NULL UNIQUE,
+          issued_by TEXT NOT NULL, idem TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+          UNIQUE(clinic_id,day,ticket_no), UNIQUE(issued_by,idem), CHECK((source='app')=(patient_id IS NOT NULL)));
+        CREATE UNIQUE INDEX IF NOT EXISTS one_ticket_per_day ON queue_tickets(patient_id,clinic_id,day) WHERE state IN ('waiting','called');
+        CREATE TABLE IF NOT EXISTS queue_closed(clinic_id TEXT NOT NULL REFERENCES opd_clinics(id), day TEXT NOT NULL, closed_by TEXT NOT NULL,
+          closed REAL NOT NULL, PRIMARY KEY(clinic_id,day));
         CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, persona TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'local');
         """)
         with tx() as s:
@@ -111,6 +124,9 @@ def init():
             migrate_affiliations(s)
             migrate_booking_appointments(s)
             migrate_profiles(s)
+            for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
+                s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,'seed')",row+(now,))
     finally: c.close()
 def physician_id(name):
     """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
@@ -1048,3 +1064,213 @@ def sign_out(request:Request):
         if token and c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND revoked=0",(token_hash(token),)).fetchone():
             revoke(c,token); audit(c,"session","signout","session:"+token_hash(token)[:12])
     r=Response(status_code=204); r.delete_cookie(SESSION_COOKIE,path="/"); return r
+
+# ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
+SEED_CLINICS=[
+  ("opd-north-cardio","north","Cardiology OPD","1,2,3,4,5,6",20,5,"00:00",
+   "Sample requirements for this demo: a referral slip from your health center, one valid ID, and your previous records if any."),
+  ("opd-central-im","central","Internal Medicine OPD","1,2,3,4,5",30,10,"00:00",
+   "Sample requirements for this demo: one valid ID, and your previous prescriptions if any."),
+]
+QUEUE_MAX_ACTIVE=2          # §15: active tickets per patient across all clinics (today and later)
+def manila_today(now=None): return datetime.fromtimestamp(now if now is not None else time.time(),MANILA).date()
+def parse_day(text):
+    try: return datetime.strptime(text,"%Y-%m-%d").date()
+    except (TypeError,ValueError): fail(422,"date must be YYYY-MM-DD")
+def clinic_runs(clinic,day): return str(day.isoweekday()) in clinic["weekdays"].split(",")
+def numbers_open(clinic,day,now=None):
+    """§15: numbers for a day open at `opens_at` (Manila) the day before and stay open through that day."""
+    now=now if now is not None else time.time()
+    h,m=map(int,clinic["opens_at"].split(":"))
+    prev=day-timedelta(days=1)
+    opens=datetime(prev.year,prev.month,prev.day,h,m,tzinfo=MANILA).timestamp()
+    return time_passed(opens,now) and day>=manila_today(now)
+def queue_counts(c,clinic_id,day):
+    """(A, W): app and walk-in tickets ever issued that day. Cancelled tickets count: numbers are never reused."""
+    r=c.execute("SELECT SUM(source='app'),SUM(source='walk_in') FROM queue_tickets WHERE clinic_id=? AND day=?",(clinic_id,day)).fetchone()
+    return (r[0] or 0),(r[1] or 0)
+def app_room(clinic,a,w):
+    """The one app-capacity rule (§15): C - max(R, W) - A. The app never takes the walk-in reserve."""
+    return clinic["capacity"]-max(clinic["walk_in_reserve"],w)-a
+def walk_in_room(clinic,a,w):
+    """The one walk-in rule (§15): C - A - W. A walk-in is refused only when the day is truly full."""
+    return clinic["capacity"]-a-w
+def day_closed(c,clinic_id,day): return c.execute("SELECT 1 FROM queue_closed WHERE clinic_id=? AND day=?",(clinic_id,day)).fetchone() is not None
+def now_serving(c,clinic_id,day):
+    return c.execute("SELECT MAX(ticket_no) FROM queue_tickets WHERE clinic_id=? AND day=? AND state IN ('called','done','no_show')",(clinic_id,day)).fetchone()[0]
+def clinic_view(c,cl,day=None):
+    d={"id":cl["id"],"hospital_id":cl["hospital_id"],"name":cl["name"],"weekdays":[int(x) for x in cl["weekdays"].split(",")],
+       "capacity":cl["capacity"],"walk_in_reserve":cl["walk_in_reserve"],"opens_at":cl["opens_at"],"requirements":cl["requirements"]}
+    if day is not None:
+        a,w=queue_counts(c,cl["id"],day.isoformat())
+        runs=clinic_runs(cl,day); closed=day_closed(c,cl["id"],day.isoformat())
+        d.update({"date":day.isoformat(),"runs":runs,"numbers_open":runs and numbers_open(cl,day),
+                  "full":(not runs) or closed or app_room(cl,a,w)<=0,"closed":closed})
+    return d
+def get_clinic(c,clinic_id):
+    cl=c.execute("SELECT * FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
+    if not cl: fail(404,"Clinic not found")
+    return cl
+def ticket_view(c,t):
+    """The patient's own ticket (§15). Patient-only: which clinic reveals a condition (§2.7)."""
+    cl=get_clinic(c,t["clinic_id"])
+    ahead=c.execute("SELECT COUNT(*) FROM queue_tickets WHERE clinic_id=? AND day=? AND state='waiting' AND ticket_no<?",
+                    (t["clinic_id"],t["day"],t["ticket_no"])).fetchone()[0] if t["state"]=="waiting" else 0
+    hosp=c.execute("SELECT name FROM hospitals WHERE id=?",(cl["hospital_id"],)).fetchone()
+    return {"id":t["id"],"ticket_no":t["ticket_no"],"clinic":{"id":cl["id"],"name":cl["name"],"hospital_id":cl["hospital_id"],
+            "hospital":hosp["name"] if hosp else None,"requirements":cl["requirements"]},"date":t["day"],"state":t["state"],
+            "reference":t["reference"],"now_serving":now_serving(c,t["clinic_id"],t["day"]),"ahead":ahead}
+def staff_ticket_view(t):
+    """§15 staff allow-list: number, state, reference and source only. Never who (§2.7)."""
+    return {"id":t["id"],"ticket_no":t["ticket_no"],"state":t["state"],"reference":t["reference"],"source":t["source"],"date":t["day"]}
+def issue_ticket(c,cl,day,source,patient,issued_by,idem):
+    """Issue the next number under the caller's BEGIN IMMEDIATE: no gaps and no duplicates (§15)."""
+    n=c.execute("SELECT COALESCE(MAX(ticket_no),0)+1 FROM queue_tickets WHERE clinic_id=? AND day=?",(cl["id"],day)).fetchone()[0]
+    tid=str(uuid.uuid4()); now=time.time()
+    c.execute("INSERT INTO queue_tickets(id,clinic_id,day,ticket_no,source,patient_id,state,reference,issued_by,idem,created,updated) "
+              "VALUES(?,?,?,?,?,?,'waiting',?,?,?,?,?)",(tid,cl["id"],day,n,source,patient,secrets.token_hex(4).upper(),issued_by,idem,now,now))
+    audit(c,issued_by,"ticket_"+source,tid)
+    return c.execute("SELECT * FROM queue_tickets WHERE id=?",(tid,)).fetchone()
+def check_day_for_numbers(c,cl,day):
+    if not clinic_runs(cl,day): fail(409,"Clinic does not run on this day")
+    if day<manila_today(): fail(409,"This day has passed")
+    if not numbers_open(cl,day): fail(409,"Numbers for this day are not open yet")
+    if day_closed(c,cl["id"],day.isoformat()): fail(409,"Today is full")
+class TicketIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    clinic_id:str=Field(min_length=1,max_length=80)
+    date:str=Field(min_length=10,max_length=10)
+    idempotency_key:str=Field(min_length=1,max_length=80)
+class ClinicIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str=Field(min_length=1,max_length=80)
+    weekdays:list[int]=Field(min_length=1,max_length=7)
+    capacity:int=Field(ge=1,le=500)
+    walk_in_reserve:int=Field(ge=0,le=500)
+    opens_at:str=Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    requirements:str=Field(default="",max_length=600)
+ClinicId=PathParam(min_length=1,max_length=80)
+TicketId=PathParam(min_length=1,max_length=80)
+@app.get("/hospitals/{hospital_id}/clinics")
+def list_clinics(hospital_id:str=PathParam(min_length=1,max_length=40),date:str|None=Query(None,max_length=10),id=Depends(identity)):
+    init(); day=parse_day(date) if date else manila_today()
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM hospitals WHERE id=?",(hospital_id,)).fetchone(): fail(404,"Hospital not found")
+        return [clinic_view(c,cl,day) for cl in c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? ORDER BY name,id",(hospital_id,)).fetchall()]
+@app.get("/queue/board")
+def queue_board(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Query(None,max_length=10),id=Depends(identity)):
+    """§15 public board: numbers only. No identity and no per-person counts."""
+    init(); day=parse_day(date) if date else manila_today()
+    with tx() as c:
+        cl=get_clinic(c,clinic_id); v=clinic_view(c,cl,day)
+        return {"clinic_id":cl["id"],"date":day.isoformat(),"now_serving":now_serving(c,cl["id"],day.isoformat()),"full":v["full"]}
+@app.post("/queue/tickets",status_code=201)
+def take_ticket(body:TicketIn,response:Response,id=Depends(identity)):
+    actor=patient_only(id); init(); day=parse_day(body.date)
+    with booking_operation() as c:
+        old=c.execute("SELECT * FROM queue_tickets WHERE issued_by=? AND idem=?",(actor,body.idempotency_key)).fetchone()
+        if old:
+            if old["clinic_id"]!=body.clinic_id or old["day"]!=day.isoformat(): fail(409,"Idempotency key reused with a different request")
+            response.status_code=200; return ticket_view(c,old)
+        cl=get_clinic(c,body.clinic_id); check_day_for_numbers(c,cl,day)
+        if c.execute("SELECT 1 FROM queue_tickets WHERE patient_id=? AND clinic_id=? AND day=? AND state IN ('waiting','called')",
+                     (actor,cl["id"],day.isoformat())).fetchone(): fail(409,"You already have a number for this clinic on this day")
+        active=c.execute("SELECT COUNT(*) FROM queue_tickets WHERE patient_id=? AND state IN ('waiting','called') AND day>=?",
+                         (actor,manila_today().isoformat())).fetchone()[0]
+        if active>=QUEUE_MAX_ACTIVE: fail(409,"Active number limit reached")
+        a,w=queue_counts(c,cl["id"],day.isoformat())
+        if app_room(cl,a,w)<=0: fail(409,"Today is full")
+        return ticket_view(c,issue_ticket(c,cl,day.isoformat(),"app",actor,actor,body.idempotency_key))
+@app.get("/queue/tickets")
+def my_tickets(id=Depends(identity)):
+    actor=patient_only(id); init()
+    since=(manila_today()-timedelta(days=7)).isoformat()
+    with tx() as c:
+        rows=c.execute("SELECT * FROM queue_tickets WHERE patient_id=? AND day>=? ORDER BY day,ticket_no",(actor,since)).fetchall()
+        return [ticket_view(c,t) for t in rows]
+def own_ticket(c,actor,tid):
+    t=c.execute("SELECT * FROM queue_tickets WHERE id=? AND patient_id=?",(tid,actor)).fetchone()
+    if not t: fail(404,"Ticket not found")   # another patient's ticket reads as missing (§15)
+    return t
+@app.get("/queue/tickets/{tid}")
+def my_ticket(tid:str=TicketId,id=Depends(identity)):
+    actor=patient_only(id); init()
+    with tx() as c: return ticket_view(c,own_ticket(c,actor,tid))
+@app.post("/queue/tickets/{tid}/cancel")
+def cancel_ticket(tid:str=TicketId,id=Depends(identity)):
+    actor=patient_only(id); init()
+    with booking_operation() as c:
+        t=own_ticket(c,actor,tid)
+        if t["state"]=="cancelled": return ticket_view(c,t)
+        if t["state"]!="waiting": fail(409,"Ticket is "+t["state"])
+        c.execute("UPDATE queue_tickets SET state='cancelled',updated=? WHERE id=?",(time.time(),tid)); audit(c,actor,"ticket_cancel",tid)
+        return ticket_view(c,own_ticket(c,actor,tid))
+def staff_clinic(c,tenant,clinic_id):
+    cl=c.execute("SELECT * FROM opd_clinics WHERE id=? AND hospital_id=?",(clinic_id,tenant)).fetchone()
+    if not cl: fail(404,"Clinic not found")   # another hospital's clinic reads as missing (A11)
+    return cl
+@app.put("/staff/queue/clinics/{clinic_id}")
+def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends(identity)):
+    actor,tenant=staff_only(id); init()
+    if body.walk_in_reserve>body.capacity: fail(422,"walk_in_reserve cannot exceed capacity")
+    if any(d<1 or d>7 for d in body.weekdays): fail(422,"weekdays are 1 (Monday) to 7 (Sunday)")
+    name=" ".join(body.name.split())
+    if not name: fail(422,"Name is required")
+    with booking_operation() as c:
+        ex=c.execute("SELECT hospital_id FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
+        if ex and ex["hospital_id"]!=tenant: fail(404,"Clinic not found")
+        if ex:
+            # §15 invariant A + max(R, W) <= C must keep holding for days with numbers already issued (Codex, #106).
+            for r in c.execute("SELECT DISTINCT day FROM queue_tickets WHERE clinic_id=? AND day>=? ORDER BY day",(clinic_id,manila_today().isoformat())):
+                a,w=queue_counts(c,clinic_id,r["day"]); need=a+max(body.walk_in_reserve,w)
+                if body.capacity<need: fail(409,f"Numbers are already issued for {r['day']}: capacity must be at least {need} with this walk-in reserve")
+        days=",".join(str(d) for d in sorted(set(body.weekdays)))
+        c.execute("INSERT INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?) "
+                  "ON CONFLICT(id) DO UPDATE SET name=excluded.name,weekdays=excluded.weekdays,capacity=excluded.capacity,walk_in_reserve=excluded.walk_in_reserve,"
+                  "opens_at=excluded.opens_at,requirements=excluded.requirements,updated=excluded.updated,updated_by=excluded.updated_by",
+                  (clinic_id,tenant,name,days,body.capacity,body.walk_in_reserve,body.opens_at,body.requirements.strip(),time.time(),actor))
+        audit(c,actor,"clinic_upsert",clinic_id)
+        if not ex: response.status_code=201
+        return clinic_view(c,get_clinic(c,clinic_id),manila_today())
+@app.get("/staff/queue")
+def staff_queue(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Query(None,max_length=10),id=Depends(identity)):
+    actor,tenant=staff_only(id); init(); day=parse_day(date) if date else manila_today()
+    with tx() as c:
+        cl=staff_clinic(c,tenant,clinic_id); a,w=queue_counts(c,cl["id"],day.isoformat())
+        rows=c.execute("SELECT * FROM queue_tickets WHERE clinic_id=? AND day=? ORDER BY ticket_no",(cl["id"],day.isoformat())).fetchall()
+        return {"clinic":clinic_view(c,cl,day),"now_serving":now_serving(c,cl["id"],day.isoformat()),
+                "app_issued":a,"walk_in_issued":w,"app_room":max(0,app_room(cl,a,w)),"walk_in_room":max(0,walk_in_room(cl,a,w)),
+                "tickets":[staff_ticket_view(t) for t in rows]}
+@app.post("/staff/queue/walk_in",status_code=201)
+def walk_in(body:TicketIn,response:Response,id=Depends(identity)):
+    """§15: a number for someone without a phone. No identity is stored; the number is written down or printed."""
+    actor,tenant=staff_only(id); init(); day=parse_day(body.date)
+    with booking_operation() as c:
+        old=c.execute("SELECT * FROM queue_tickets WHERE issued_by=? AND idem=?",(actor,body.idempotency_key)).fetchone()
+        if old:
+            if old["clinic_id"]!=body.clinic_id or old["day"]!=day.isoformat(): fail(409,"Idempotency key reused with a different request")
+            response.status_code=200; return staff_ticket_view(old)
+        cl=staff_clinic(c,tenant,body.clinic_id); check_day_for_numbers(c,cl,day)
+        a,w=queue_counts(c,cl["id"],day.isoformat())
+        if walk_in_room(cl,a,w)<=0: fail(409,"Today is full")
+        return staff_ticket_view(issue_ticket(c,cl,day.isoformat(),"walk_in",None,actor,body.idempotency_key))
+NEXT_STATE={"call":({"waiting"},"called"),"done":({"called"},"done"),"no_show":({"called"},"no_show"),"cancel":({"waiting"},"cancelled")}
+@app.post("/staff/queue/tickets/{tid}/{action}")
+def staff_ticket_action(tid:str=TicketId,action:str=PathParam(pattern="^(call|done|no_show|cancel)$"),id=Depends(identity)):
+    actor,tenant=staff_only(id); init()
+    with booking_operation() as c:
+        t=c.execute("SELECT t.* FROM queue_tickets t JOIN opd_clinics k ON k.id=t.clinic_id WHERE t.id=? AND k.hospital_id=?",(tid,tenant)).fetchone()
+        if not t: fail(404,"Ticket not found")
+        allowed,new=NEXT_STATE[action]
+        if t["state"]==new: return staff_ticket_view(t)
+        if t["state"] not in allowed: fail(409,"Ticket is "+t["state"])
+        c.execute("UPDATE queue_tickets SET state=?,updated=? WHERE id=?",(new,time.time(),tid)); audit(c,actor,"ticket_"+action,tid)
+        return staff_ticket_view(c.execute("SELECT * FROM queue_tickets WHERE id=?",(tid,)).fetchone())
+@app.post("/staff/queue/clinics/{clinic_id}/close")
+def close_day(clinic_id:str=ClinicId,date:str|None=Query(None,max_length=10),id=Depends(identity)):
+    actor,tenant=staff_only(id); init(); day=parse_day(date) if date else manila_today()
+    with booking_operation() as c:
+        cl=staff_clinic(c,tenant,clinic_id)
+        if c.execute("INSERT OR IGNORE INTO queue_closed VALUES(?,?,?,?)",(cl["id"],day.isoformat(),actor,time.time())).rowcount:
+            audit(c,actor,"clinic_close",cl["id"]+":"+day.isoformat())
+        return clinic_view(c,cl,day)

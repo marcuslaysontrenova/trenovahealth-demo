@@ -336,6 +336,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
+<section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
@@ -358,6 +359,10 @@ const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
 let generation=0;
 let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
 let timers=[];  // live hold countdowns for the current view
+let queueClinic=null;   // the clinic and day the desk is looking at; kept across refreshes for the same person only
+let queueCtx=null,queueSeen='',queueSeq=0,queueBusy=false;   // queueSeq: only the latest load may render (Codex #106)   // the queue's live-refresh context and the last data it rendered
+let actionsInFlight=0;   // buttons whose request is still out; the queue's live refresh waits for them
+const pendingKeys=new Map();   // unanswered number requests: action|clinic|day -> idempotency key (Codex #106)
 let saved=new Map();          // 'hospital|doctor' -> saved entry, for the signed-in patient only (contract §13)
 let saveButtons=[];
 let savedSeq=0;               // only the latest saved-list request may draw it (Codex P2 on #88)
@@ -411,7 +416,8 @@ class SignedOut extends Error{}
 async function req(ctx,path,method='GET',body){
   const {status,ok,v}=await call(path,method,body,ctx.persona);
   if(status===401){if(current(ctx))signedOut((typeof v.detail==='string'?v.detail+'. ':'')+'Signed out — sign in again.');throw new SignedOut('Signed out — sign in again.')}
-  if(!ok)throw Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.');
+  // The status tells a server refusal (the request was answered) from a lost response (fetch threw: no status).
+  if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.'),{status});
   return v;
 }
 function clearWorkspace(text){
@@ -420,7 +426,7 @@ function clearWorkspace(text){
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;
-  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;
+  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
@@ -476,7 +482,7 @@ function action(ctx,text,fn,disabled=false,label){
   let b=el('button',text);b.disabled=disabled;if(label)b.setAttribute('aria-label',label);
   b.onclick=async()=>{
     if(!current(ctx)||b.disabled)return;
-    b.disabled=true;
+    b.disabled=true;actionsInFlight++;
     try{
       const done=await fn();
       if(current(ctx)){
@@ -487,7 +493,7 @@ function action(ctx,text,fn,disabled=false,label){
       }
     }catch(e){
       if(current(ctx)){message(e.message,true);b.disabled=false}
-    }
+    }finally{actionsInFlight--}
   };
   return b;
 }
@@ -867,6 +873,131 @@ function renderReminders(ctx){
     }));
 }
 
+/* ---- §15 Virtual OPD queue (government hospitals): patient numbers and the hospital desk ---- */
+const manilaDay=(plus=0)=>new Date(Date.now()+8*3600e3+plus*86400e3).toISOString().slice(0,10);
+const dayLabel=d=>{const t=new Date(d+'T00:00:00Z');return (d===manilaDay()?'Today, ':d===manilaDay(1)?'Tomorrow, ':'')+t.toLocaleDateString('en-PH',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})};
+// Codex #106: a retry after a lost response must reuse the same key, so the server returns the number it already issued.
+// A key lives until its request is answered (success or a server refusal), per action, clinic and day.
+async function issueOnce(kind,clinicId,date,send){
+  const k=kind+'|'+clinicId+'|'+date;if(!pendingKeys.has(k))pendingKeys.set(k,crypto.randomUUID());
+  try{const r=await send(pendingKeys.get(k));pendingKeys.delete(k);return r}
+  catch(e){if(e&&e.status)pendingKeys.delete(k);throw e}   // a server answer settles it; a network failure keeps the key
+}   // the clinic the desk is looking at; kept across refreshes for the same person only
+function queueNotice(text){$('queue-notice').replaceChildren(el('span',text))}
+async function loadQueue(ctx,quiet=false){
+  const r=role(ctx.persona);
+  queueCtx=ctx;
+  // Every load takes a number; a reply that is not from the latest load is stale and is dropped (Codex #106).
+  const seq=++queueSeq,latest=()=>seq===queueSeq&&current(ctx);
+  queueBusy=true;
+  if(!quiet){queueSeen='';$('queue-mine').replaceChildren(el('p','Loading…'));$('queue-clinics').replaceChildren()}
+  try{
+    if(r==='patient'){
+      $('queue-sub').textContent='Take a number for a hospital outpatient clinic instead of lining up early.';
+      queueNotice('A number is not an appointment time. Watch "Now serving" and go when your number is near. Some numbers are kept for people who come without a phone. Bring what the clinic asks for.');
+      const [mine,hosps]=await Promise.all([req(ctx,'/queue/tickets'),req(ctx,'/hospitals')]);
+      const days=[manilaDay(),manilaDay(1)];
+      const lists=await Promise.all(hosps.flatMap(h=>days.map(d=>req(ctx,'/hospitals/'+encodeURIComponent(h.id)+'/clinics?date='+d).then(cs=>cs.map(c=>({...c,hospital:h.name}))))));
+      if(latest()&&changed([mine,lists]))renderQueuePatient(ctx,mine,lists.flat());
+    }else if(r==='staff'){
+      $('queue-sub').textContent='Your hospital\'s OPD desk: numbers, walk-ins and "now serving".';
+      queueNotice('You see numbers and references only, never who holds a number. Check a patient in by the reference they show. Walk-in numbers store no name: write the number down for the patient.');
+      const clinics=await req(ctx,'/hospitals/'+tenant(ctx.persona)+'/clinics');
+      if(!latest())return;
+      if(!clinics.length){$('queue-mine').replaceChildren(el('p','No OPD clinics are set up for your hospital yet.'));return}
+      if(!queueClinic||queueClinic.persona!==ctx.persona||!clinics.some(c=>c.id===queueClinic.id))queueClinic={persona:ctx.persona,id:clinics[0].id,date:manilaDay()};
+      if(![manilaDay(),manilaDay(1)].includes(queueClinic.date))queueClinic.date=manilaDay();
+      const q=await req(ctx,'/staff/queue?clinic_id='+encodeURIComponent(queueClinic.id)+'&date='+queueClinic.date);
+      if(latest()&&changed([clinics,q]))renderQueueDesk(ctx,clinics,q);
+    }
+    if(latest())queueStamp();
+  }catch(e){
+    if(!latest()||e instanceof SignedOut)return;
+    if(quiet){queueStamp('Could not update just now; will try again.');return}   // keep the last good view
+    $('queue-mine').replaceChildren(el('p','The queue could not be loaded.'));
+  }finally{if(seq===queueSeq)queueBusy=false}
+}
+// Re-render only when the data changed, so a refresh never moves keyboard focus or the page for nothing.
+function changed(data){const j=JSON.stringify(data);if(j===queueSeen)return false;queueSeen=j;return true}
+function queueStamp(note){
+  $('queue-updated').textContent=note||('Updated '+new Date().toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'Asia/Manila'})+'. This updates by itself every 20 seconds while the page is open.');
+}
+// Codex #106: "watch Now serving" only works if an open screen keeps up. Poll the queue alone, quietly, for the
+// signed-in person; skip while the tab is hidden, while an action is in flight, or when the screen belongs to someone else.
+if(typeof setInterval==='function')setInterval(()=>{
+  const c=queueCtx;
+  if(!c||!current(c)||$('queue-section').hidden||document.hidden)return;
+  if(actionsInFlight||queueBusy)return;   // never rebuild under a click being answered, and never overlap a load still out
+  loadQueue(c,true);
+},20000);
+function ticketLine(t){
+  const live=t.state==='waiting';
+  const status={waiting:'Waiting',called:'Called — go to the clinic now',done:'Seen',no_show:'Marked absent',cancelled:'Cancelled'}[t.state]||t.state;
+  const lines=[el('strong','Number '+t.ticket_no),el('span',' · '+t.clinic.name+' · '+(t.clinic.hospital||'')+' · '+dayLabel(t.date))];
+  const p=el('p','');p.append(...lines);
+  const st=el('p',status+(live?'. Now serving: '+(t.now_serving??'not started yet')+'. Ahead of you: '+t.ahead+'.':'.'));
+  return [p,st,el('p','Reference '+t.reference+' (show this at the desk)')];
+}
+function renderQueuePatient(ctx,mine,clinics){
+  const box=$('queue-mine');box.replaceChildren(el('h3','My numbers'));
+  const live=mine.filter(t=>t.state==='waiting'||t.state==='called');
+  if(!mine.length)box.append(el('p','You have no numbers. Choose a clinic below.'));
+  for(const t of mine){
+    const item=el('div','');item.className='card';item.append(...ticketLine(t));
+    if(t.state==='waiting')item.append(action(ctx,'Give up this number',async()=>{await req(ctx,'/queue/tickets/'+encodeURIComponent(t.id)+'/cancel','POST');return 'You gave up number '+t.ticket_no+'.'},false,'Give up this number: number '+t.ticket_no+', '+t.clinic.name));
+    box.append(item);
+  }
+  const list=$('queue-clinics');list.replaceChildren(el('h3','Clinics'));
+  const byId=new Map();for(const c of clinics){if(!byId.has(c.id))byId.set(c.id,{c,days:[]});byId.get(c.id).days.push(c)}
+  if(!byId.size)list.append(el('p','No clinics take numbers yet.'));
+  for(const {c,days} of byId.values()){
+    const item=el('div','');item.className='card';
+    item.append(el('h4',c.name+' · '+c.hospital));
+    if(c.requirements)item.append(el('p','Bring: '+c.requirements));
+    for(const d of days){
+      const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
+      let note;
+      if(!d.runs)note='No clinic on this day.';
+      else if(have)note='You have a number for this day.';
+      else if(d.closed||d.full)note='Full for this day. Some numbers are kept for walk-ins at the hospital.';
+      else if(!d.numbers_open)note='Numbers open at '+c.opens_at+' the day before.';
+      const row=el('p',dayLabel(d.date)+': ');
+      if(note)row.append(el('span',note));
+      else row.append(action(ctx,'Get a number',async()=>{
+        const t=await issueOnce('app',c.id,d.date,key=>req(ctx,'/queue/tickets','POST',{clinic_id:c.id,date:d.date,idempotency_key:key}));
+        return 'Your number is '+t.ticket_no+' for '+c.name+', '+dayLabel(t.date)+'. Reference '+t.reference+'.'},false,'Get a number for '+c.name+', '+dayLabel(d.date)));
+      item.append(row);
+    }
+    list.append(item);
+  }
+}
+function renderQueueDesk(ctx,clinics,q){
+  const box=$('queue-mine');box.replaceChildren();
+  const pick=select(clinics.map(c=>[c.id,c.name]),queueClinic.id);
+  pick.onchange=()=>{queueClinic={persona:ctx.persona,id:pick.value,date:queueClinic.date};refresh()};
+  const day=select([manilaDay(),manilaDay(1)].map(d=>[d,dayLabel(d)]),queueClinic.date);
+  day.onchange=()=>{queueClinic={...queueClinic,date:day.value};refresh()};
+  box.append(field('Clinic',pick),field('Day',day));
+  const c=q.clinic;
+  box.append(el('p',dayLabel(c.date)+(c.runs?'':' — no clinic on this day')+'. Now serving: '+(q.now_serving??'not started')+'. App numbers: '+q.app_issued+' (room '+q.app_room+'). Walk-ins: '+q.walk_in_issued+' (room '+q.walk_in_room+'). Capacity '+c.capacity+', walk-in reserve '+c.walk_in_reserve+'.'+(c.closed?' Closed for the day.':'')));
+  const ops=el('div','');ops.className='ops';
+  ops.append(action(ctx,'Give a walk-in number',async()=>{
+    const t=await issueOnce('walk_in',c.id,c.date,key=>req(ctx,'/staff/queue/walk_in','POST',{clinic_id:c.id,date:c.date,idempotency_key:key}));
+    return 'Walk-in number '+t.ticket_no+'. Write it down for the patient (reference '+t.reference+').'},!c.runs||c.closed||q.walk_in_room<=0));
+  ops.append(action(ctx,'Close numbers for this day',async()=>{await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/close?date='+c.date,'POST');return 'Closed. Patients now see "Full" for '+dayLabel(c.date)+'.'},c.closed||!c.runs));
+  box.append(ops);
+  const list=$('queue-clinics');list.replaceChildren(el('h3','Numbers for '+dayLabel(c.date)));
+  if(!q.tickets.length)list.append(el('p','No numbers yet for this day.'));
+  const ACT={waiting:[['call','Call'],['cancel','Cancel']],called:[['done','Seen'],['no_show','Absent']]};
+  for(const t of q.tickets){
+    const row=el('div','');row.className='card';
+    row.append(el('p','Number '+t.ticket_no+' · '+(t.source==='walk_in'?'walk-in':'app')+' · '+t.state.replace('_',' ')+' · reference '+t.reference));
+    const acts=el('div','');acts.className='ops';
+    for(const [a,label] of ACT[t.state]||[])acts.append(action(ctx,label,async()=>{await req(ctx,'/staff/queue/tickets/'+encodeURIComponent(t.id)+'/'+a,'POST');return 'Number '+t.ticket_no+': '+label.toLowerCase()+'.'},false,label+' number '+t.ticket_no));
+    row.append(acts);list.append(row);
+  }
+}
+
 /* ---- Hospital admin roster workspace (contract §10.3–10.6, §10.9; A21) ---- */
 function rosterAdd(ctx,specialties){
   const f=$('roster-add');f.replaceChildren();
@@ -928,19 +1059,19 @@ async function refresh(successMessage=''){
   $('slots').replaceChildren(el('p','Loading appointments…'));
   $('bookings').replaceChildren(el('p','Loading bookings…'));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
-  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();
+  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();
   // Saved doctors and an open profile belong to the person who opened them: cleared on every refresh and identity change.
   saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;
   if($('profile').persona!==ctx.persona){++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null}
   $('profile').persona=ctx.persona;
   if(r!=='patient')saved=new Map();
-  $('roster-section').hidden=r!=='admin';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
+  $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r==='admin';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
   $('appointments-section').hidden=r==='admin';$('bookings-section').hidden=r==='admin';
   message(successMessage||'Loading…');
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
-  if(r==='staff'){sideLoads.push(loadSchedule(ctx));renderReminders(ctx)}
-  if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx));
+  if(r==='staff'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
+  if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx),loadQueue(ctx));
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   if(r==='admin'){loadRoster(ctx);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
