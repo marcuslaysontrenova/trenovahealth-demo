@@ -71,7 +71,7 @@ def init():
         CREATE TABLE IF NOT EXISTS hospitals(id TEXT PRIMARY KEY,name TEXT,city TEXT);
         CREATE TABLE IF NOT EXISTS slots(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),physician TEXT,specialty TEXT,start_label TEXT,fee INTEGER,coverage TEXT,updated REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,slot_id TEXT NOT NULL REFERENCES slots(id),patient_id TEXT NOT NULL,state TEXT NOT NULL,expires REAL NOT NULL,idem TEXT NOT NULL,created REAL NOT NULL, UNIQUE(patient_id,idem));
-        CREATE UNIQUE INDEX IF NOT EXISTS one_active_slot ON bookings(slot_id) WHERE state IN ('held','confirmed');
+        CREATE UNIQUE INDEX IF NOT EXISTS one_active_slot ON bookings(slot_id) WHERE state IN ('held','requested','confirmed');
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS audit_entity ON audit(entity, action);
         CREATE TABLE IF NOT EXISTS physicians(id TEXT PRIMARY KEY, name TEXT NOT NULL, specialty TEXT);
@@ -113,9 +113,11 @@ def init():
                 # Rows from before this column carry no proof of a passcode: they count as local (fail closed).
                 s.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'local'")
             migrate_bookings(s)
+            migrate_confirm_mode(s)
             migrate_slots(s)
             for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
-                s.execute("INSERT OR IGNORE INTO hospitals VALUES(?,?,?)",row)
+                if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
+                    s.execute("UPDATE hospitals SET booking_mode='request' WHERE id='central'")   # §6a demo: both modes visible
             now=time.time()
             for row in [('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]:
                 cur=s.execute("INSERT OR IGNORE INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated) VALUES(?,?,?,?,?,?,?,?)",row)
@@ -242,7 +244,10 @@ def released_holds(c, patient, since, slot=None):
     counts against the slot it left. A booking that was ever confirmed is never a released hold.
     """
     never_confirmed="NOT EXISTS(SELECT 1 FROM audit x WHERE x.entity=b.id AND x.action='confirm')"
-    q=("SELECT count(DISTINCT b.id) FROM bookings b JOIN audit a ON a.entity=b.id AND a.action IN ('hold_expired','cancel') "
+    # Only the patient's own cancel counts: a hospital declining a hold or request is not the patient cycling (G1b).
+    # A request the hospital left unanswered is not a release either (its audit action is 'request_unanswered').
+    q=("SELECT count(DISTINCT b.id) FROM bookings b JOIN audit a ON a.entity=b.id AND "
+       "(a.action='hold_expired' OR (a.action='cancel' AND a.actor=b.patient_id)) "
        "WHERE b.patient_id=? AND b.state IN ('expired','canceled') AND a.ts>? AND "+never_confirmed)
     m=("SELECT count(DISTINCT b.id) FROM bookings b JOIN bookings n ON n.rescheduled_from=b.id "
        "JOIN audit a ON a.entity=n.id AND a.action='reschedule' "
@@ -256,6 +261,22 @@ def check_hold_fairness(c, patient, slot):
     # One genuine retry is allowed; a second release within the window means cycling.
     if released_holds(c,patient,now-HOLD_COOLDOWN,slot)>RETRIES_PER_SLOT: fail(409,"Recently held; try another slot or wait")
     if released_holds(c,patient,now-3600)>=MAX_RELEASED_PER_HOUR: fail(409,"Too many released holds; try again later")
+BOOKING_MODES=("auto","request")   # contract §6a (G1b, DA-126)
+DEFAULT_CONFIRM_WINDOW_H=24
+def migrate_confirm_mode(c):
+    """§6a, idempotent: each hospital chooses how bookings are confirmed, and a request occupies its slot like a hold.
+
+    A database made before this change has the one-live-booking index without 'requested'; it is rebuilt so the
+    database itself still allows exactly one live booking per slot (A07)."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(hospitals)")}
+    if "booking_mode" not in cols:
+        c.execute("ALTER TABLE hospitals ADD COLUMN booking_mode TEXT NOT NULL DEFAULT 'auto' CHECK(booking_mode IN ('auto','request'))")
+    if "confirm_window_h" not in cols:
+        c.execute(f"ALTER TABLE hospitals ADD COLUMN confirm_window_h INTEGER NOT NULL DEFAULT {DEFAULT_CONFIRM_WINDOW_H} CHECK(confirm_window_h BETWEEN 1 AND 72)")
+    idx=c.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_active_slot'").fetchone()
+    if idx and "requested" not in idx[0]:
+        c.execute("DROP INDEX one_active_slot")
+        c.execute("CREATE UNIQUE INDEX one_active_slot ON bookings(slot_id) WHERE state IN ('held','requested','confirmed')")
 def migrate_bookings(c):
     """Contract §4/§8, idempotent: bookings.rescheduled_from links a moved booking to its source."""
     if "rescheduled_from" not in {r["name"] for r in c.execute("PRAGMA table_info(bookings)")}:
@@ -298,7 +319,7 @@ def time_passed(epoch,now=None):
 def upcoming_sql(col):
     """The SQL mirror of `not time_passed`: one parameter, now. Kept next to it so the boundary cannot drift."""
     return f"({col}>?)"
-STILL_ACTIVE_SQL=("(b.state='held' OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL "
+STILL_ACTIVE_SQL=("(b.state IN ('held','requested') OR (b.state='confirmed' AND (COALESCE(b.appt_starts_at,s.starts_at) IS NULL "
                   "OR "+upcoming_sql("COALESCE(b.appt_starts_at,s.starts_at)")+")))")
 def is_past(d,now=None): return d["starts_at"] is not None and time_passed(d["starts_at"],now)
 def time_open(d,now=None):
@@ -306,24 +327,29 @@ def time_open(d,now=None):
     shows or counts availability uses this, so none can disagree with hold and reschedule (Codex, RC-4 #90 and #94)."""
     return d["starts_at"] is not None and not is_past(d,now)
 # The one hold-expiry rule: a hold whose expiry is at or before now has expired; the reaper uses the SQL mirror.
-EXPIRED_HOLD_SQL="state='held' AND expires<=?"
+EXPIRED_HOLD_SQL="state IN ('held','requested') AND expires<=?"   # a hold's checkout or a request's answer deadline
 def hold_expired(b,now=None): return b["expires"]<=(now if now is not None else time.time())
 def is_fresh(d,now=None):
     """The one freshness rule (contract §9): staff verified this schedule within STALE_AFTER. A stale slot is shown as
     unconfirmed and cannot be held, moved into or confirmed (DA-118: one rule, one function)."""
     return (now or time.time())-d["updated"]<=STALE_AFTER
 def slot_taken(c,slot_id):
-    """The one occupancy rule: the slot's live booking (held or confirmed), or None. Unlike STILL_ACTIVE_SQL, a past
+    """The one occupancy rule: the slot's live booking (held, requested or confirmed), or None. Unlike STILL_ACTIVE_SQL, a past
     confirmed booking still occupies its slot, because an attended slot must not be edited, withdrawn or re-offered."""
-    return c.execute("SELECT state FROM bookings WHERE slot_id=? AND state IN ('held','confirmed')",(slot_id,)).fetchone()
+    return c.execute("SELECT state FROM bookings WHERE slot_id=? AND state IN "+LIVE_STATES_SQL,(slot_id,)).fetchone()
 def require_published(s):
     """Contract §9: NULL starts_at means the time is not published. Such a slot is never bookable: a database made
     before the starts_at migration keeps NULL until staff set a time (Codex, RC-4 review #90). Same rule as holdable()."""
     if s["starts_at"] is None: fail(409,"Slot time is not published")
+LIVE_STATES=("held","requested","confirmed")
+LIVE_STATES_SQL="('held','requested','confirmed')"
 def expire(c):
-    rows=c.execute("SELECT id,slot_id FROM bookings WHERE "+EXPIRED_HOLD_SQL,(time.time(),)).fetchall()
+    """Lazy expiry: a hold past its checkout becomes 'expired' (the patient let it go); a request past its answer
+    deadline becomes 'unanswered' (the hospital did not reply, §6a), which never counts against the patient."""
+    rows=c.execute("SELECT id,slot_id,state FROM bookings WHERE "+EXPIRED_HOLD_SQL,(time.time(),)).fetchall()
     for r in rows:
-        c.execute("UPDATE bookings SET state='expired' WHERE id=?",(r['id'],)); audit(c,"system","hold_expired",r['id'])
+        new,action=("unanswered","request_unanswered") if r["state"]=="requested" else ("expired","hold_expired")
+        c.execute("UPDATE bookings SET state=? WHERE id=?",(new,r['id'])); audit(c,"system",action,r['id'])
         time_opened(c,r["slot_id"])   # §12.6
 @contextmanager
 def booking_operation():
@@ -464,7 +490,7 @@ def hospitals(city:str=Filter(),specialty:str=Filter(),id=Depends(identity)):
     with tx() as c:
         expire(c)
         slots_all=directory_slots(c)
-        hosp=c.execute("SELECT id,name,city FROM hospitals ORDER BY name,id").fetchall()
+        hosp=c.execute("SELECT id,name,city,booking_mode,confirm_window_h FROM hospitals ORDER BY name,id").fetchall()
         roster=c.execute("SELECT hospital_id,physician_id,specialty FROM affiliations WHERE active=1").fetchall()
     result=[]
     for h in hosp:
@@ -478,6 +504,7 @@ def hospitals(city:str=Filter(),specialty:str=Filter(),id=Depends(identity)):
             "physician_count":len(listed),
             "slots_available":sum(1 for s in mine if s["available"]),
             "slots_unconfirmed":sum(1 for s in mine if not s["fresh"]),
+            "booking_mode":h["booking_mode"],"confirm_window_hours":h["confirm_window_h"],
             "coverage":"unknown"})
     return result
 def roster_entries(c,hospital_id=""):
@@ -580,7 +607,7 @@ def list_bookings(id=Depends(identity)):
         # through the doctor's id (§10.5), so a renamed doctor reads correctly everywhere.
         where,arg=("b.patient_id=?",actor) if role=="patient" else ("s.hospital_id=?",tenant)
         rows=c.execute("SELECT b.*,COALESCE(a.specialty,p.specialty,s.specialty) specialty,s.hospital_id,"
-                       "COALESCE(p.name,s.physician) physician,h.name hospital "
+                       "COALESCE(p.name,s.physician) physician,h.name hospital,h.booking_mode,h.confirm_window_h confirm_window_hours "
                        "FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN hospitals h ON h.id=s.hospital_id "
                        "LEFT JOIN physicians p ON p.id=b.appt_physician_id "
                        "LEFT JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=b.appt_physician_id "
@@ -603,7 +630,7 @@ def confirm(bid:str,id=Depends(identity)):
         b=c.execute("SELECT b.*,s.hospital_id,s.updated FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
         if not b: fail(404,"Booking not found")
         if b["state"]=="confirmed": return {"id":bid,"state":"confirmed"}
-        if b["state"]!="held" or hold_expired(b): fail(409,"Not a valid hold")
+        if b["state"] not in ("held","requested") or hold_expired(b): fail(409,"Not a valid hold")
         if not is_fresh(b): fail(409,"Schedule requires provider verification")
         c.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(bid,)); audit(c,actor,"confirm",bid)
         return {"id":bid,"state":"confirmed"}
@@ -615,7 +642,7 @@ def cancel(bid:str,id=Depends(identity)):
         b=c.execute("SELECT b.*,s.hospital_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=?",(bid,)).fetchone()
         if not b or (role=="patient" and b["patient_id"]!=actor) or (role=="staff" and b["hospital_id"]!=tenant): fail(404,"Booking not found")
         if b["state"]=="canceled": return {"id":bid,"state":"canceled"}
-        if b["state"] not in {"held","confirmed"}: fail(409,"Booking not cancelable")
+        if b["state"] not in LIVE_STATES: fail(409,"Booking not cancelable")
         c.execute("UPDATE bookings SET state='canceled' WHERE id=?",(bid,)); audit(c,actor,"cancel",bid)
         time_opened(c,b["slot_id"])   # §12.6
         return {"id":bid,"state":"canceled"}
@@ -639,7 +666,7 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
             return {"from":{"id":bid,"state":"rescheduled"},"booking":rowdict(prior)}
         src=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
         if not src: fail(404,"Booking not found")
-        if src["state"] not in {"held","confirmed"}: fail(409,"Booking not reschedulable")
+        if src["state"] not in LIVE_STATES: fail(409,"Booking not reschedulable")
         # A past appointment no longer counts toward the cap, so moving it forward would create an extra active
         # booking (Codex, #84/#85). A visit whose time has passed cannot be moved.
         if is_past(c.execute("SELECT starts_at FROM slots WHERE id=?",(src["slot_id"],)).fetchone() or {"starts_at":None}): fail(409,"Appointment time has passed")
@@ -658,9 +685,59 @@ def reschedule(bid:str,body:Hold,id=Depends(identity)):
                       (nid,body.slot_id,actor,"held",now+HOLD_TTL,body.idempotency_key,now,bid)+appointment(s))
         except sqlite3.IntegrityError: fail(409,"Slot already held or confirmed")
         audit(c,actor,"reschedule",nid)
+        # §6a: a patient moving a booking they had already submitted chose the new time; it goes straight through the
+        # target hospital's mode, so a move can never be lost to the 120 s checkout. A hold still in checkout stays held.
+        if src["state"] in ("requested","confirmed"): submit_booking(c,nid,actor)
         waitlist_booked(c,actor,body.slot_id)
         time_opened(c,src["slot_id"])   # §12.6: the old time is released
         return {"from":{"id":bid,"state":"rescheduled"},"booking":rowdict(c.execute("SELECT * FROM bookings WHERE id=?",(nid,)).fetchone())}
+# ---- §6a Booking confirmation (G1b, DA-126): the hold is checkout; the hospital's mode decides what submit does.
+def submit_booking(c,bid,actor):
+    """Move a held booking on: 'auto' hospitals confirm a verified time at once; 'request' hospitals get until
+    min(now + window, appointment start) to answer. Caller holds BEGIN IMMEDIATE. Returns the new state."""
+    b=c.execute("SELECT b.*,s.updated,s.starts_at,h.booking_mode,h.confirm_window_h FROM bookings b JOIN slots s ON s.id=b.slot_id "
+                "JOIN hospitals h ON h.id=s.hospital_id WHERE b.id=?",(bid,)).fetchone()
+    if not is_fresh(b): fail(409,"Schedule requires provider verification")
+    if is_past(b): fail(409,"Slot time has passed")
+    if b["booking_mode"]=="auto":
+        c.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(bid,)); audit(c,"system:auto","confirm",bid)
+        return "confirmed"
+    deadline=time.time()+b["confirm_window_h"]*3600
+    start=b["appt_starts_at"] if b["appt_starts_at"] is not None else b["starts_at"]
+    if start is not None: deadline=min(deadline,start)
+    c.execute("UPDATE bookings SET state='requested',expires=? WHERE id=?",(deadline,bid)); audit(c,actor,"request",bid)
+    return "requested"
+@app.post("/bookings/{bid}/submit")
+def submit(bid:str,id=Depends(identity)):
+    """§6a: the patient finishes checkout. Idempotent: a booking already requested or confirmed returns as it is."""
+    role,actor,tenant=id
+    if role!="patient": fail(403,"Patient only")
+    init()
+    with booking_operation() as c:
+        b=c.execute("SELECT * FROM bookings WHERE id=? AND patient_id=?",(bid,actor)).fetchone()
+        if not b: fail(404,"Booking not found")
+        if b["state"] in ("requested","confirmed"): return rowdict(b)
+        if b["state"]!="held" or hold_expired(b): fail(409,"Hold expired; request a new hold")
+        submit_booking(c,bid,actor)
+        return rowdict(c.execute("SELECT * FROM bookings WHERE id=?",(bid,)).fetchone())
+class BookingSettingsIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    mode:str=Field(pattern=r"^(auto|request)$")
+    confirm_window_hours:int=Field(default=DEFAULT_CONFIRM_WINDOW_H,ge=1,le=72)
+def booking_settings_view(h): return {"hospital_id":h["id"],"mode":h["booking_mode"],"confirm_window_hours":h["confirm_window_h"]}
+@app.get("/admin/booking-settings")
+def get_booking_settings(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c: return booking_settings_view(c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone())
+@app.put("/admin/booking-settings")
+def put_booking_settings(body:BookingSettingsIn,id=Depends(identity)):
+    """§6a: the hospital admin chooses the mode. It applies to bookings submitted from now on; a request already
+    waiting keeps its deadline, and nothing already confirmed changes."""
+    actor,tenant=admin_only(id); init()
+    with booking_operation() as c:
+        c.execute("UPDATE hospitals SET booking_mode=?,confirm_window_h=? WHERE id=?",(body.mode,body.confirm_window_hours,tenant))
+        audit(c,actor,"booking_settings",tenant)
+        return booking_settings_view(c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone())
 # ---- Staff schedule (contract §9, TH-D4-C1). Own hospital only; every write audited and refreshes freshness.
 SlotId=PathParam(pattern=r"^[a-z0-9-]{1,80}$")
 class SlotIn(BaseModel):

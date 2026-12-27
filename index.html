@@ -338,7 +338,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
-<section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="roster-add" class="form"></div><div id="roster"></div></section>
+<section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times. A time with an active booking cannot be changed. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
 <section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
@@ -363,6 +363,7 @@ let queueClinic=null;   // the clinic and day the desk is looking at; kept acros
 let queueCtx=null,queueSeen='',queueSeq=0,queueBusy=false;   // queueSeq: only the latest load may render (Codex #106)   // the queue's live-refresh context and the last data it rendered
 let actionsInFlight=0;   // buttons whose request is still out; the queue's live refresh waits for them
 const pendingKeys=new Map();   // unanswered number requests: action|clinic|day -> idempotency key (Codex #106)
+const heldFor=new Map();       // slot -> this patient's held booking whose submit has no server answer yet (Codex #108)
 let saved=new Map();          // 'hospital|doctor' -> saved entry, for the signed-in patient only (contract §13)
 let saveButtons=[];
 let savedSeq=0;               // only the latest saved-list request may draw it (Codex P2 on #88)
@@ -423,10 +424,10 @@ async function req(ctx,path,method='GET',body){
 function clearWorkspace(text){
   timers=[];
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
-  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;
-  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();
+  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
@@ -591,7 +592,7 @@ async function openProfile(ctx,hospital_id,pid,quiet=false){
   for(const t of p.open_times){
     const label=t.time_label+(t.fee_php==null?'':' · ₱'+t.fee_php);
     times.append(role(ctx.persona)==='patient'
-      ?action(ctx,label,async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:t.slot_id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},false,label+', hold with '+p.name)
+      ?action(ctx,label,()=>book(ctx,t.slot_id),false,label+', book with '+p.name)
       :el('span',label));
   }
   const acts=el('div','');acts.className='acts';
@@ -614,7 +615,7 @@ function renderDirectory(ctx,hospitals,physicians){
     const st=el('div','');st.className='stats';
     for(const [n,t] of [[h.physician_count,h.physician_count===1?'doctor':'doctors'],[h.slots_available,h.slots_available===1?'open appointment':'open appointments']]){let d=el('div','');d.append(el('b',String(n)),el('span',t));st.append(d)}
     let [c,b]=card(h.name,h.city,[h.specialties.length?wrap('chips',...h.specialties.map(x=>chip(x,'brand'))):el('p','No listed specialties'),
-      st,unconfirmed(h.slots_unconfirmed),meta('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
+      st,unconfirmed(h.slots_unconfirmed),meta(modeText(h)),meta('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
     b.onclick=()=>{if(current(ctx))show({hospital_id:h.id,label:h.name})};
     $('hospitals').append(c);
   }
@@ -662,7 +663,7 @@ function focused(slots){
   // Name + specialty identify one active listing at a hospital (§10.4 forbids active duplicates).
   return slots.filter(s=>s.hospital_id===focus.hospital_id&&(!focus.physician||(s.physician===focus.physician&&(!focus.specialty||s.specialty===focus.specialty))));
 }
-const AVAIL={available:'Open for booking',unavailable:'Unavailable — already held or booked',unconfirmed:'Schedule unconfirmed — needs provider confirmation, cannot be held yet'};
+const AVAIL={available:'Open for booking',unavailable:'Unavailable — already booked or being booked',unconfirmed:'Schedule unconfirmed — needs provider confirmation, cannot be held yet'};
 let dayPick=null;   // N14: the day chosen in the date strip; null shows every day
 const epochOf=iso=>iso?Date.parse(iso)/1000:null;
 const dayKey=s=>{const e=epochOf(s.starts_at);if(e==null)return 'tbc';const m=manila(e);return m.y+'-'+m.mo+'-'+m.d};
@@ -704,15 +705,40 @@ function renderSlotList(ctx,slots){
     let st=el('span',AVAIL[s.availability]||s.availability);st.className='avail '+s.availability;
     left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
     row.append(t,left);
-    if(role(ctx.persona)==='patient')row.append(wrap('ops',action(ctx,'Hold this time',async()=>{await req(ctx,'/bookings/hold','POST',{slot_id:s.id,idempotency_key:crypto.randomUUID()});return 'Hold placed. The hospital must confirm it before it expires.'},s.availability!=='available','Hold this time with '+s.physician+', '+s.time_label)));
+    if(role(ctx.persona)==='patient')row.append(wrap('ops',action(ctx,'Book this time',()=>book(ctx,s.id),s.availability!=='available','Book this time with '+s.physician+', '+s.time_label)));
     $('slots').append(row);
   }
 }
 
 /* ---- Bookings: states, countdown, reschedule, cancel (A06, A09, A10, A14, A15) ---- */
-const STATE={held:'Held for you — waiting for the hospital to confirm',confirmed:'Confirmed by the hospital',
-  canceled:'Cancelled — the time was released',expired:'Hold expired — the time was released. Request a new hold if you still need it.',
+// §6a (G1b, DA-126): a hold is only the 2-minute checkout. Submitting it either confirms at once (hospitals that confirm
+// automatically) or sends a request the hospital answers within its stated window. Nothing waits on a 2-minute staff race.
+const STATE={held:'Not booked yet — finish booking to keep this time',requested:'Requested — waiting for the hospital to answer',
+  confirmed:'Confirmed',canceled:'Cancelled — the time was released',expired:'Not booked — the 2-minute hold ran out and the time was released',
+  unanswered:'Not answered — the hospital did not reply in time, so the time was released. Please book another time.',
   rescheduled:'Moved to another time (see the new booking)'};
+const STAFF_STATE={held:'Patient is still booking (2-minute hold)',requested:'Request — confirm or decline before the deadline'};
+function modeText(h){return h.booking_mode==='request'
+  ?'Bookings are requests: the hospital answers within '+plural(h.confirm_window_hours,'hour','hours')+' (or before the appointment)'
+  :'Open times are confirmed as soon as you book'}
+function submittedText(b){return b.state==='confirmed'?'Booked. Your appointment is confirmed.'
+  :'Request sent. The hospital will answer by '+when(b.expires)+'. If it does not, the time is released and you can book another.'}
+// One click books: hold (the key is kept until the server answers, so a lost reply is retried safely), then submit.
+// The held booking's id is kept until submit gets a server answer, so clicking again after a lost submit reply
+// finishes the same booking (submit is idempotent) instead of trying to hold the time a second time (Codex #108).
+async function book(ctx,slotId){
+  let bid=heldFor.get(slotId);
+  if(!bid){
+    bid=(await issueOnce('hold',slotId,'',key=>req(ctx,'/bookings/hold','POST',{slot_id:slotId,idempotency_key:key}))).id;
+    if(!current(ctx))return;   // the person changed while the hold was in flight: never submit on their behalf
+    heldFor.set(slotId,bid);
+  }
+  try{const b=await req(ctx,'/bookings/'+bid+'/submit','POST');heldFor.delete(slotId);return submittedText(b)}
+  catch(e){
+    if(e&&e.status){heldFor.delete(slotId);throw e}   // the server answered: nothing to finish
+    throw Error('The connection dropped before your booking was finished. The time is held for you for 2 minutes: press the button again to finish booking.');
+  }
+}
 const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0');
 function countdown(ctx,item){
   if(item.state!=='held'||typeof item.expires!=='number')return null;
@@ -722,25 +748,29 @@ function countdown(ctx,item){
 }
 function paint(t){
   const left=t.expires-Date.now()/1000;
-  if(left>0){t.node.textContent='Hold expires in '+clock(left)+' unless the hospital confirms it.';return}
-  t.node.textContent='Hold time is up — checking with the hospital…';
+  if(left>0){t.node.textContent='This time is held for you for '+clock(left)+'.';return}
+  t.node.textContent='The hold ran out — checking…';
   if(!expiryRefreshed.has(t.id)){expiryRefreshed.add(t.id);expiryCheck.add(t.id);if(current(t.ctx))refresh()}
 }
 if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(current(t.ctx))paint(t)},1000);
-const LIVE=['held','confirmed'];
+const LIVE=['held','requested','confirmed'];
 function bookingRow(ctx,item,slots){
   const patient=role(ctx.persona)==='patient', staff=role(ctx.persona)==='staff';
   let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
-  let st=el('p',STATE[item.state]||item.state);st.className=item.state==='held'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
+  let st=el('p',(staff&&STAFF_STATE[item.state])||STATE[item.state]||item.state);
+  st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
   left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
   const cd=countdown(ctx,item);if(cd)left.append(cd);
+  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':'The hospital will answer by ')+when(item.expires)+'.'));
   let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
   row.append(left);
   let ops=el('div','');ops.className='ops';
-  if(staff&&item.state==='held')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)));
-  if(LIVE.includes(item.state))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
+  if(patient&&item.state==='held')ops.append(action(ctx,'Finish booking',async()=>submittedText(await req(ctx,'/bookings/'+item.id+'/submit','POST')),false,'Finish booking '+item.id.slice(0,8)));
+  if(staff&&item.state==='requested')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)),
+    action(ctx,'Decline',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Request declined. The time is open again.'},false,'Decline booking '+item.id.slice(0,8)));
+  if(LIVE.includes(item.state)&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
   const past=item.starts_at!=null&&Date.parse(item.starts_at)<=Date.now();   // a visit that has happened cannot be moved (#84)
   if(patient&&LIVE.includes(item.state)&&past)ops.append(el('p','This appointment time has passed.'));
   if(patient&&LIVE.includes(item.state)&&!past){
@@ -749,8 +779,8 @@ function bookingRow(ctx,item,slots){
       const pick=select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital]));
       pick.setAttribute('aria-label','New time for booking '+item.id.slice(0,8));
       ops.append(field('Change to',pick),action(ctx,'Move booking',async()=>{
-        await req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:pick.value,idempotency_key:crypto.randomUUID()});
-        return 'Moved. The new time is held and needs hospital confirmation; your old time was released.'},false,'Move booking '+item.id.slice(0,8)+' to the selected time'));
+        const r=await req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:pick.value,idempotency_key:crypto.randomUUID()});
+        return r.booking.state==='held'?'Moved. Finish booking to keep the new time; your old time was released.':'Moved; your old time was released. '+submittedText(r.booking)},false,'Move booking '+item.id.slice(0,8)+' to the selected time'));
     }else ops.append(el('p','No other open times to move to.'));
   }
   row.append(ops);return row;
@@ -811,7 +841,7 @@ function renderSchedule(ctx,schedule,doctors){
     let ops=el('div','');ops.className='ops';
     ops.append(action(ctx,'Verify',async()=>{await req(ctx,'/staff/slots/'+s.id+'/verify','POST');return 'Verified. This time is confirmed as current.'},false,'Verify '+s.id));
     let edit=el('button','Edit');edit.className='secondary';edit.setAttribute('aria-label','Edit '+s.id);
-    const locked=s.status==='held'||s.status==='confirmed';edit.disabled=locked;
+    const locked=LIVE.includes(s.status);edit.disabled=locked;   // held, requested (§6a) or confirmed
     edit.onclick=()=>{if(current(ctx))scheduleForm(ctx,doctors,s)};
     ops.append(edit);if(locked)ops.append(el('p','Has an active booking; it cannot be changed.'));
     row.append(ops);$('schedule').append(row);
@@ -1040,11 +1070,21 @@ function renderRoster(ctx,rows,specialties){
     row.append(ops);if(pf)row.append(pf);$('roster').append(row);
   }
 }
+function bookingSettings(ctx,cfg){
+  const f=$('booking-settings');f.replaceChildren();
+  const mode=select([['auto','Automatic (recommended)'],['request','Requests: staff confirm']],cfg.mode);
+  const hours=input('number',String(cfg.confirm_window_hours),{min:'1',max:'72'});
+  f.append(el('h3','How bookings are confirmed'),
+    el('p','Automatic: a patient who books a verified open time is confirmed at once. Requests: staff answer each one; an unanswered request is released after the window you set, or at the appointment time if sooner. A change applies to new bookings only.'),
+    field('Mode',mode),field('Hours to answer a request (1–72)',hours),
+    action(ctx,'Save booking settings',async()=>{await req(ctx,'/admin/booking-settings','PUT',{mode:mode.value,confirm_window_hours:Number(hours.value)});
+      return 'Saved. New bookings follow this setting.'}));
+}
 async function loadRoster(ctx){
   $('roster').replaceChildren(el('p','Loading roster…'));$('roster-add').replaceChildren();
   try{
-    const [rows,specialties]=await Promise.all([req(ctx,'/admin/physicians'),req(ctx,'/specialties')]);
-    if(current(ctx))renderRoster(ctx,rows,specialties);
+    const [rows,specialties,cfg]=await Promise.all([req(ctx,'/admin/physicians'),req(ctx,'/specialties'),req(ctx,'/admin/booking-settings')]);
+    if(current(ctx)){renderRoster(ctx,rows,specialties);bookingSettings(ctx,cfg)}
   }catch(e){if(current(ctx))$('roster').replaceChildren(el('p','The roster could not be loaded.'))}
 }
 
@@ -1058,7 +1098,7 @@ async function refresh(successMessage=''){
   // Remove old identities, query results and controls before making network requests.
   $('slots').replaceChildren(el('p','Loading appointments…'));
   $('bookings').replaceChildren(el('p','Loading bookings…'));
-  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();
+  $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();
   // Saved doctors and an open profile belong to the person who opened them: cleared on every refresh and identity change.
   saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;
@@ -1085,7 +1125,7 @@ async function refresh(successMessage=''){
     if(!current(ctx))return;   // an ended countdown may already have started a newer refresh
     // A countdown only prompts a check; the message reports the server's state (a hold may have been confirmed meanwhile).
     const checked=bookings.filter(b=>expiryCheck.has(b.id)&&b.state!=='held');for(const b of checked)expiryCheck.delete(b.id);
-    const note=checked.map(b=>b.state==='expired'?'Your hold expired and the time was released.':b.state==='confirmed'?'Good news: the hospital confirmed your booking.':'')
+    const note=checked.map(b=>b.state==='expired'?'Booking was not finished in time, so the time was released.':b.state==='confirmed'?'Your booking is confirmed.':b.state==='requested'?'Your request was sent to the hospital.':'')
       .find(Boolean);
     message(successMessage||note||'');
   }catch(e){
