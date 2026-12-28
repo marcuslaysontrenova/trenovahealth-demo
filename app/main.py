@@ -151,6 +151,7 @@ def init():
             migrate_profiles(s)
             migrate_schedules(s)   # §9.7–9.8 (G9): templates, withdrawn times, cancelled days
             migrate_hosted(s)   # §17: job runs and the channel log
+            migrate_queue_cancel(s)   # §15.2 (DA-242): cancelled clinic days, after the outbox gained 'hospital_cancel'
             for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
                 s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
                           "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,'seed',?,'seed')",row+(now,now))
@@ -229,7 +230,10 @@ WAITLIST_MAX=5             # contract §12.2: waiting entries per patient
 REMINDER_WINDOW=86400      # contract §12.9
 def simulate_message(c,recipient,kind,key,body,booking=None,entry=None,slot=None):
     """§12, W3/W4: write one message to the simulated outbox, once per dedupe key. Nothing is sent anywhere."""
-    cur=c.execute("INSERT OR IGNORE INTO outbox(recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created) VALUES(?,?,?,?,?,?,?,'simulated',?)",
+    # DA-250: only a repeated dedupe key is ignored. OR IGNORE also swallowed a CHECK failure (a kind the schema does not
+    # know yet), so a patient's message was dropped silently and reported as a duplicate; that now raises instead.
+    cur=c.execute("INSERT INTO outbox(recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created) VALUES(?,?,?,?,?,?,?,'simulated',?) "
+                  "ON CONFLICT(dedupe_key) DO NOTHING",
                   (recipient,kind,booking,entry,slot,body,key,time.time()))
     return cur.rowcount==1
 def holdable(c,slot,now=None):
@@ -896,18 +900,20 @@ def roster_doctor(c,tenant,pid):
     return r
 # Codex on #132 (P2, DA-230): one doctor, one hospital, one time. THE rule for "this start clashes with that doctor's other
 # live starts", used by generate_times() and by manual publish, retime and restore alike (DA-118: reuse, don't duplicate).
-# `length` is the doctor's weekly-template slot length in seconds; a manual slot has no duration of its own, so without a
-# template only the identical start clashes. Ends that touch (09:00 and 09:30 with 30 minutes) do not.
+# `length` is the clash window in seconds: the doctor's weekly-template slot length here, or, when the doctor has no
+# template, DEFAULT_SLOT_MINUTES (DA-235: a manual slot has no duration of its own, and an identical-instant-only rule let
+# 10:00 and 10:05 both be booked). Ends that touch (09:00 and 09:30 with 30 minutes, 10:00 and 10:15 without) do not clash.
 SLOT_CLASH="This doctor already has a time that overlaps this one at this hospital"
-def slot_clash(start,others,length=None):
-    return any((abs(s-start)<length) if length else s==start for s in others)
+DEFAULT_SLOT_MINUTES=15   # §9.2: hospital-wide minimum slot length for a doctor without a weekly template
+def slot_clash(start,others,length):
+    return any(abs(s-start)<length for s in others)
 def time_clash(c,tenant,pid,start,exclude):
     """True when another live (not withdrawn) slot of this doctor at this hospital clashes with `start` under slot_clash().
     Runs inside the caller's BEGIN IMMEDIATE transaction, so two concurrent publishes cannot both pass it."""
     t=c.execute("SELECT slot_minutes FROM schedule_templates WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()
     others=[r[0] for r in c.execute("SELECT starts_at FROM slots WHERE hospital_id=? AND physician_id=? AND withdrawn IS NULL "
                                     "AND starts_at IS NOT NULL AND id<>?",(tenant,pid,exclude))]
-    return slot_clash(start,others,t[0]*60 if t else None)
+    return slot_clash(start,others,(t[0] if t else DEFAULT_SLOT_MINUTES)*60)
 @app.put("/staff/slots/{slot_id}")
 def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(identity)):
     actor,tenant=staff_only(id)
@@ -2079,9 +2085,15 @@ def anonymise_bookings(c,ids):
         c.execute("UPDATE bookings SET patient_id=?,idem=id,rescheduled_from=NULL WHERE id=?",(tombstone(),bid))
         c.execute("UPDATE audit SET actor=? WHERE entity=? AND actor=?",(ERASED_ACTOR,bid,old))
     return len(ids)
+def ticket_message_ids(c,tid):
+    """The outbox rows that name a queue ticket (§15.2 'queue_day_cancel:<ticket>', and any later kind keyed by the ticket).
+    They go when the ticket is anonymised (Codex P2 on #139, DA-253), as a booking's messages do."""
+    return {r[0] for r in c.execute("SELECT id FROM outbox WHERE instr(dedupe_key,?)>0",(tid,))}
 def anonymise_tickets(c,ids):
     for tid in ids:
         old=c.execute("SELECT patient_id FROM queue_tickets WHERE id=?",(tid,)).fetchone()["patient_id"]
+        # The message names the patient (recipient) and the ticket (key), so it would join the anonymous ticket back to them.
+        for mid in ticket_message_ids(c,tid): c.execute("DELETE FROM outbox WHERE id=?",(mid,))
         t=tombstone()
         c.execute("UPDATE queue_tickets SET patient_id=?,issued_by=?,idem=id WHERE id=?",(t,t,tid))
         c.execute("UPDATE audit SET actor=? WHERE entity=? AND actor=?",(ERASED_ACTOR,tid,old))
@@ -2162,6 +2174,7 @@ def apply_retention(c,messages_days,bookings_days,now=None,dry_run=False):
         tids=[r["id"] for r in c.execute("SELECT id FROM queue_tickets WHERE source='app' AND patient_id NOT LIKE ? AND day<? AND day<? ORDER BY id",
                                          (ANON_PREFIX+"%",day,manila_today(now).isoformat()))]
         for bid in ids: msgs|=booking_message_ids(c,bid)   # anonymising a booking deletes the messages that name it
+        for tid in tids: msgs|=ticket_message_ids(c,tid)    # and so does anonymising a queue ticket (DA-253)
         out["bookings"],out["queue_tickets"]=len(ids),len(tids)
     out["messages"]=len(msgs)
     if not dry_run:
@@ -2406,9 +2419,10 @@ def clinic_view(c,cl,day=None):
     d["requirements_stale"]=ru is None or not cl["requirements"] or time.time()-ru>REQUIREMENTS_STALE_DAYS*86400
     if day is not None:
         a,w=queue_counts(c,cl["id"],day.isoformat())
-        runs=clinic_runs(cl,day); closed=day_closed(c,cl["id"],day.isoformat())
+        runs=clinic_runs(cl,day); cancelled=clinic_day_cancelled(c,cl["id"],day.isoformat())
+        closed=cancelled or day_closed(c,cl["id"],day.isoformat())   # §15.2: a cancelled day is closed to new numbers too
         d.update({"date":day.isoformat(),"runs":runs,"numbers_open":runs and numbers_open(cl,day),
-                  "full":(not runs) or closed or app_room(cl,a,w)<=0,"closed":closed,
+                  "full":(not runs) or closed or app_room(cl,a,w)<=0,"closed":closed,"cancelled":cancelled,
                   "travel":travel_answer(cl,day,closed,app_room(cl,a,w))})
     return d
 def get_clinic(c,clinic_id):
@@ -2423,7 +2437,8 @@ def ticket_view(c,t):
     hosp=c.execute("SELECT name FROM hospitals WHERE id=?",(cl["hospital_id"],)).fetchone()
     return {"id":t["id"],"ticket_no":t["ticket_no"],"clinic":{"id":cl["id"],"name":cl["name"],"hospital_id":cl["hospital_id"],
             "hospital":hosp["name"] if hosp else None,"requirements":cl["requirements"]},"date":t["day"],"state":t["state"],
-            "reference":t["reference"],"now_serving":now_serving(c,t["clinic_id"],t["day"]),"ahead":ahead}
+            "reference":t["reference"],"now_serving":now_serving(c,t["clinic_id"],t["day"]),"ahead":ahead,
+            "hospital_cancel_reason":t["hospital_cancel_reason"]}   # §15.2: set only when the hospital cancelled the clinic day
 def staff_ticket_view(t):
     """§15 staff allow-list: number, state, reference and source only. Never who (§2.7)."""
     return {"id":t["id"],"ticket_no":t["ticket_no"],"state":t["state"],"reference":t["reference"],"source":t["source"],"date":t["day"]}
@@ -2438,6 +2453,7 @@ def issue_ticket(c,cl,day,source,patient,issued_by,idem):
 def check_day_for_numbers(c,cl,day):
     if not clinic_runs(cl,day): fail(409,"Clinic does not run on this day")
     if day<manila_today(): fail(409,"This day has passed")
+    if clinic_day_cancelled(c,cl["id"],day.isoformat()): fail(409,"This clinic day was cancelled by the hospital")
     if not numbers_open(cl,day): fail(409,"Numbers for this day are not open yet")
     if day_closed(c,cl["id"],day.isoformat()): fail(409,"Today is full")
 class TicketIn(BaseModel):
@@ -2514,7 +2530,9 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
         if ex and ex["hospital_id"]!=tenant: fail(404,"Clinic not found")
         if ex:
             # §15 invariant A + max(R, W) <= C must keep holding for days with numbers already issued (Codex, #106).
-            for r in c.execute("SELECT DISTINCT day FROM queue_tickets WHERE clinic_id=? AND day>=? ORDER BY day",(clinic_id,manila_today().isoformat())):
+            # A cancelled day (§15.2) issues no more numbers and has none live, so it no longer constrains the settings.
+            for r in c.execute("SELECT DISTINCT day FROM queue_tickets WHERE clinic_id=? AND day>=? AND day NOT IN "
+                               "(SELECT day FROM queue_cancelled_days WHERE clinic_id=?) ORDER BY day",(clinic_id,manila_today().isoformat(),clinic_id)):
                 a,w=queue_counts(c,clinic_id,r["day"]); need=a+max(body.walk_in_reserve,w)
                 if body.capacity<need: fail(409,f"Numbers are already issued for {r['day']}: capacity must be at least {need} with this walk-in reserve")
             # Codex on #132: a day the clinic stops running reads "no_clinic", so its holders would be told not to travel
@@ -2525,7 +2543,7 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
                                "GROUP BY day ORDER BY day",(clinic_id,manila_today().isoformat())):
                 if str(datetime.strptime(r["day"],"%Y-%m-%d").isoweekday()) not in keep:
                     fail(409,f"{r['n']} number{'s' if r['n']!=1 else ''} still waiting or called for {r['day']}: "
-                             "the clinic must keep running that day. Finish or cancel those numbers first")
+                             "the clinic must keep running that day. Finish those numbers, or cancel that clinic day first")
         req_text=body.requirements.strip(); now=time.time()
         old_req=c.execute("SELECT requirements,requirements_updated,requirements_updated_by FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
         # §15.1: the requirements date moves only when the text changes, so a capacity edit never makes old
@@ -2582,3 +2600,65 @@ def close_day(clinic_id:str=ClinicId,date:str|None=Query(None,max_length=10),id=
         if c.execute("INSERT OR IGNORE INTO queue_closed VALUES(?,?,?,?)",(cl["id"],day.isoformat(),actor,time.time())).rowcount:
             audit(c,actor,"clinic_close",cl["id"]+":"+day.isoformat())
         return clinic_view(c,cl,day)
+
+# ---- §15.2 Cancel a clinic day (DA-242): the desk cancels every live number of one clinic and day at once ----
+# Staff only, own hospital only. Each app holder gets one simulated message (never SMS or e-mail; live sending is
+# owner-only). Staff get counts only. The message and the ticket name the hospital and the day, never the clinic,
+# a doctor or a specialty (directive #11): a clinic's name ("Cardiology OPD") reveals what the patient is seen for.
+QUEUE_CANCELLED_DDL="""CREATE TABLE IF NOT EXISTS queue_cancelled_days(clinic_id TEXT NOT NULL REFERENCES opd_clinics(id), day TEXT NOT NULL,
+  reason_code TEXT NOT NULL CHECK(reason_code IN ('doctor_unavailable','clinic_closed','hospital_emergency','holiday','other')),
+  cancelled REAL NOT NULL, cancelled_by TEXT NOT NULL, PRIMARY KEY(clinic_id,day))"""
+QUEUE_CANCEL_KIND="queue_day_cancel"
+def migrate_queue_cancel(c):
+    """§15.2, idempotent: the cancelled-days table, queue_tickets.hospital_cancel_reason, and the outbox kind
+    'queue_day_cancel'. SQLite cannot alter a CHECK, so the outbox is rebuilt once with every row and id."""
+    c.execute(QUEUE_CANCELLED_DDL)
+    if "hospital_cancel_reason" not in {r["name"] for r in c.execute("PRAGMA table_info(queue_tickets)")}:
+        c.execute("ALTER TABLE queue_tickets ADD COLUMN hospital_cancel_reason TEXT")
+    ddl=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='outbox'").fetchone()[0]
+    if f"'{QUEUE_CANCEL_KIND}'" in ddl: return
+    old="'hospital_cancel')"
+    head=re.match(r'CREATE TABLE\s+"?outbox"?\s*\(',ddl)
+    if ddl.count(old)!=1 or not head: raise RuntimeError("outbox schema not recognised; refusing to migrate")
+    new_ddl="CREATE TABLE outbox_new("+ddl[head.end():].replace(old,f"'hospital_cancel','{QUEUE_CANCEL_KIND}')")
+    cols="id,recipient,kind,booking_id,waitlist_id,slot_id,body,dedupe_key,channel,created"
+    c.execute(new_ddl)
+    c.execute(f"INSERT INTO outbox_new({cols}) SELECT {cols} FROM outbox")
+    c.execute("DROP TABLE outbox"); c.execute("ALTER TABLE outbox_new RENAME TO outbox")
+    c.execute("CREATE INDEX IF NOT EXISTS outbox_recipient ON outbox(recipient, created)")
+def clinic_day_cancelled(c,clinic_id,day):
+    return c.execute("SELECT 1 FROM queue_cancelled_days WHERE clinic_id=? AND day=?",(clinic_id,day)).fetchone() is not None
+def queue_day_label(day): return datetime.strptime(day,"%Y-%m-%d").strftime("%a %d %b")
+def queue_cancel_message(c,cl,t,reason):
+    h=c.execute("SELECT name FROM hospitals WHERE id=?",(cl["hospital_id"],)).fetchone()
+    # Directive #11: the hospital and the day only. No clinic name, doctor or specialty (tests/test_condition_privacy.py).
+    return (f"Cancelled by the hospital: your OPD number {t['ticket_no']} at {h['name']} for {queue_day_label(t['day'])} "
+            f"will not be called ({CANCEL_REASONS[reason]}). Do not travel for this number.")
+@app.post("/staff/queue/clinics/{clinic_id}/cancel-day")
+def cancel_clinic_day(body:CancelDayIn,clinic_id:str=ClinicId,id=Depends(identity)):
+    actor,tenant=staff_only(id)
+    day=parse_day(body.date); today=manila_today()
+    if day<today: fail(422,"date must be today or later (Manila)")
+    if day>today+timedelta(days=CANCEL_MAX_DAYS): fail(422,f"date must be at most {CANCEL_MAX_DAYS} days ahead")
+    init(); d=day.isoformat()
+    with (preview_operation() if body.dry_run else booking_operation()) as c:
+        cl=staff_clinic(c,tenant,clinic_id)   # another hospital's clinic reads as missing (A11)
+        prior=c.execute("SELECT reason_code FROM queue_cancelled_days WHERE clinic_id=? AND day=?",(cl["id"],d)).fetchone()
+        reason=prior["reason_code"] if prior else body.reason_code
+        live=c.execute("SELECT * FROM queue_tickets WHERE clinic_id=? AND day=? AND state IN ('waiting','called') ORDER BY ticket_no",(cl["id"],d)).fetchall()
+        if not body.dry_run:
+            now=time.time()
+            if not prior: c.execute("INSERT INTO queue_cancelled_days VALUES(?,?,?,?,?)",(cl["id"],d,reason,now,actor))
+            for t in live:
+                c.execute("UPDATE queue_tickets SET state='cancelled',hospital_cancel_reason=?,updated=? WHERE id=?",(reason,now,t["id"]))
+                if t["source"]=="app":   # a walk-in number stores no identity, so the desk tells that person itself
+                    simulate_message(c,t["patient_id"],QUEUE_CANCEL_KIND,f"{QUEUE_CANCEL_KIND}:{t['id']}",queue_cancel_message(c,cl,t,reason))
+            if not prior or live:   # one audit event per call that changed something; counts only, never who
+                audit(c,actor,"clinic_day_cancel",f"{cl['id']}:{d}:numbers={len(live)}")
+        # Totals for the day (already cancelled plus what this call cancels), so a repeat answers the same.
+        done=c.execute("SELECT SUM(source='app'),SUM(source='walk_in') FROM queue_tickets WHERE clinic_id=? AND day=? AND hospital_cancel_reason IS NOT NULL",(cl["id"],d)).fetchone()
+        app_n=(done[0] or 0)+(sum(t["source"]=="app" for t in live) if body.dry_run else 0)
+        walk_n=(done[1] or 0)+(sum(t["source"]=="walk_in" for t in live) if body.dry_run else 0)
+        kept=c.execute("SELECT COUNT(*) FROM queue_tickets WHERE clinic_id=? AND day=? AND state IN ('done','no_show')",(cl["id"],d)).fetchone()[0]
+        return {"clinic_id":cl["id"],"date":d,"reason_code":reason,"dry_run":body.dry_run,"already_cancelled":prior is not None,
+                "numbers_cancelled":app_n+walk_n,"patients_told":app_n,"walk_ins_to_tell":walk_n,"numbers_kept":kept}

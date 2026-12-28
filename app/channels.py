@@ -22,6 +22,8 @@ SMS_TEMPLATES = {
     "reminder_24h": "TrenovaHealth reminder: you have an appointment on {when}. Open the app for details or to cancel.",
     # §9.8 (G9): the in-app text names the hospital and the reason; an SMS names neither.
     "hospital_cancel": "TrenovaHealth: your appointment on {when} was cancelled by the hospital. Open the app to book another time.",
+    # §15.2 (DA-242): a cancelled OPD clinic day. Never the clinic's name, which can name a specialty.
+    "queue_day_cancel": "TrenovaHealth: your clinic number for {when} was cancelled by the hospital. Do not travel for it. Open the app for details.",
 }
 # Provider adapters (name -> callable). Empty on purpose: integrating a provider is owner-only.
 ADAPTERS = {}

@@ -392,6 +392,7 @@
     'Cancelled': 'Kinansela',
     'not started yet': 'hindi pa nagsisimula',
     'This day has passed.': 'Lumipas na ang araw na ito.',
+    'This day has passed. Do not travel for this number.': 'Lumipas na ang araw na ito. Huwag bumiyahe para sa numerong ito.',
     'No clinic on this day. Do not travel for this clinic.': 'Walang klinika sa araw na ito. Huwag bumiyahe para sa klinikang ito.',
     'Closed by the hospital for this day: no numbers, including walk-ins. Do not travel for this clinic.':
       'Isinara ng ospital para sa araw na ito: walang numero, kasama ang para sa walk-in. Huwag bumiyahe para sa klinikang ito.',
@@ -469,6 +470,7 @@
     [REQUEST_SENT, REQUEST_SENT_FIL],
     [/^Moved; your old time was released\. (.+)$/, (m, rest) => 'Nailipat na; binitawan na ang dati mong oras. ' + (REQUEST_SENT.test(rest) ? rest.replace(REQUEST_SENT, REQUEST_SENT_FIL) : only(rest, BOOKED))],
     [/^Cancelled by the hospital — (.+)\. Please book another time\.$/, (m, why) => 'Kinansela ng ospital — ' + only(why, CANCEL_REASONS) + '. Mag-book po ng ibang oras.'],
+    [/^Cancelled by the hospital — (.+)\. Do not travel for this number\.$/, (m, why) => 'Kinansela ng ospital — ' + only(why, CANCEL_REASONS) + '. Huwag bumiyahe para sa numerong ito.'],
     [/^This time is held for you for (\d+:\d\d)\.$/, 'Naka-hold ang oras na ito para sa iyo nang $1.'],
     [/^The hospital will answer by (.+?)\.( Do not travel until it is confirmed\.)?$/,
       (m, w, dont) => 'Sasagot ang ospital bago mag-' + w + '.' + (dont ? ' Huwag munang bumiyahe hangga\'t hindi ito kumpirmado.' : '')],

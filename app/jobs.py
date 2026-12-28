@@ -59,7 +59,10 @@ def _sms_dispatch(m, c):
     out = {}
     rows = c.execute(
         "SELECT o.*, COALESCE((SELECT hospital_id FROM slots WHERE id=o.slot_id),"
-        "(SELECT hospital_id FROM waitlist WHERE id=o.waitlist_id)) h FROM outbox o "
+        "(SELECT hospital_id FROM waitlist WHERE id=o.waitlist_id),"
+        # §15.2: a cancelled clinic day names its ticket only in the dedupe key ('queue_day_cancel:<ticket>')
+        "(SELECT k.hospital_id FROM queue_tickets t JOIN opd_clinics k ON k.id=t.clinic_id WHERE o.kind='queue_day_cancel' "
+        "AND o.dedupe_key='queue_day_cancel:'||t.id)) h FROM outbox o "
         "LEFT JOIN channel_log l ON l.dedupe_key=o.dedupe_key AND l.channel='sms' WHERE l.dedupe_key IS NULL ORDER BY o.id").fetchall()
     for r in rows:
         slot = c.execute("SELECT starts_at,start_label FROM slots WHERE id=?", (r["slot_id"],)).fetchone() if r["slot_id"] else None
@@ -67,9 +70,13 @@ def _sms_dispatch(m, c):
             b = c.execute("SELECT appt_starts_at FROM bookings WHERE id=?", (r["booking_id"],)).fetchone()
             if b is not None and b["appt_starts_at"] is not None:
                 slot = {"starts_at": b["appt_starts_at"], "start_label": slot["start_label"]}
+        when = m.time_label(slot) if slot else None
+        if r["kind"] == m.QUEUE_CANCEL_KIND:   # the ticket's Manila day, e.g. "Tue 29 Dec"; never its clinic
+            t = c.execute("SELECT day FROM queue_tickets WHERE ?='queue_day_cancel:'||id", (r["dedupe_key"],)).fetchone()
+            when = m.queue_day_label(t["day"]) if t else None
         msg = channels.Message(recipient=r["recipient"], kind=r["kind"], body=r["body"], dedupe_key=r["dedupe_key"],
                                booking_id=r["booking_id"], waitlist_id=r["waitlist_id"], slot_id=r["slot_id"],
-                               when=m.time_label(slot) if slot else None)
+                               when=when)
         result = sms.send(msg)
         if result.status == "not_sent":
             out[r["h"]] = out.get(r["h"], 0) + 1

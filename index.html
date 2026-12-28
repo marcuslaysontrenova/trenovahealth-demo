@@ -1029,7 +1029,16 @@ function bookingRow(ctx,item,slots){
       const pick=dataOptions(select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital])));
       pick.setAttribute('aria-label','New time for booking '+item.id.slice(0,8));
       ops.append(field('Change to',pick),action(ctx,'Move booking',async()=>{
-        const r=await req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:pick.value,idempotency_key:crypto.randomUUID()});
+        // DA-260 (Codex #132): the key is kept for this booking and new time until the server answers, so a retry
+        // after a lost reply replays the move that already happened instead of being refused for the moved booking.
+        const to=pick.value;let r;
+        try{r=await issueOnce('move',item.id,to,key=>req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:to,idempotency_key:key}))}
+        catch(e){
+          // A refusal means this card may be out of date (the booking was already moved, the time was taken):
+          // reload the list from the server, then show the server's reason.
+          if(!(e&&e.status)||!current(ctx))throw e;
+          await refresh();if(session&&session.persona===ctx.persona)message(e.message,true);return;
+        }
         return r.booking.state==='held'?'Moved. Finish booking to keep the new time; your old time was released.':'Moved; your old time was released. '+submittedText(r.booking)},false,'Move booking '+item.id.slice(0,8)+' to the selected time'));
     }else ops.append(el('p','No other open times to move to.'));
   }
@@ -1236,7 +1245,7 @@ async function loadDoctorTimes(ctx){
 
 /* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
 const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
-const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder',hospital_cancel:'Cancelled by the hospital'};
+const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder',hospital_cancel:'Cancelled by the hospital',queue_day_cancel:'Cancelled by the hospital'};
 const when=epoch=>{const m=manila(epoch);return m.wd+' '+m.d+' '+m.mo+' '+m.hm};
 function renderWaitlist(ctx,entries,msgs){
   $('waitlist').replaceChildren();$('messages').replaceChildren();
@@ -1339,12 +1348,21 @@ if(typeof setInterval==='function')setInterval(()=>{
   if(actionsInFlight||queueBusy)return;   // never rebuild under a click being answered, and never overlap a load still out
   loadQueue(c,true);
 },20000);
-function ticketLine(t){
-  const live=t.state==='waiting';
+// The one Manila-day rule on this screen, as the server's travel answer `past` (§15.1): a day before today has passed.
+// Codex on #132 (5074500382): a number left `called` overnight must never tell its holder to go to yesterday's clinic.
+const dayPassed=date=>date<manilaDay();
+function ticketStatus(t){
+  if(t.state==='cancelled'&&t.hospital_cancel_reason)   // §15.2: the hospital cancelled the clinic day
+    return 'Cancelled by the hospital — '+(CANCEL_WORDS[t.hospital_cancel_reason]||'a hospital scheduling change')+'. Do not travel for this number.';
+  const live=t.state==='waiting'||t.state==='called';
+  if(live&&dayPassed(t.date))return 'This day has passed. Do not travel for this number.';
   const status={waiting:'Waiting',called:'Called — go to the clinic now',done:'Seen',no_show:'Marked absent',cancelled:'Cancelled'}[t.state]||t.state;
+  return status+(t.state==='waiting'?'. Now serving: '+(t.now_serving??'not started yet')+'. Ahead of you: '+t.ahead+'.':'.');
+}
+function ticketLine(t){
   const lines=[el('strong','Number '+t.ticket_no),el('span',' · '+t.clinic.name+' · '+(t.clinic.hospital||'')+' · '+dayLabel(t.date))];
   const p=el('p','');p.append(...lines);
-  const st=el('p',status+(live?'. Now serving: '+(t.now_serving??'not started yet')+'. Ahead of you: '+t.ahead+'.':'.'));
+  const st=el('p',ticketStatus(t));
   return [p,st,el('p','Reference '+t.reference+' (show this at the desk)')];
 }
 // §15.1 (G2, PGH P1) before you travel. The server decides each day's answer (`travel`); these are its words.
@@ -1372,7 +1390,7 @@ function renderQueuePatient(ctx,mine,clinics){
   if(!mine.length)box.append(el('p','You have no numbers. Choose a clinic below.'));
   for(const t of mine){
     const item=el('div','');item.className='card';item.append(...ticketLine(t));
-    if(t.state==='waiting')item.append(action(ctx,'Give up this number',async()=>{await req(ctx,'/queue/tickets/'+encodeURIComponent(t.id)+'/cancel','POST');return 'You gave up number '+t.ticket_no+'.'},false,'Give up this number: number '+t.ticket_no+', '+t.clinic.name));
+    if(t.state==='waiting'&&!dayPassed(t.date))item.append(action(ctx,'Give up this number',async()=>{await req(ctx,'/queue/tickets/'+encodeURIComponent(t.id)+'/cancel','POST');return 'You gave up number '+t.ticket_no+'.'},false,'Give up this number: number '+t.ticket_no+', '+t.clinic.name));
     box.append(item);
   }
   const list=$('queue-clinics');list.replaceChildren(el('h3','Clinics'));
@@ -1386,7 +1404,7 @@ function renderQueuePatient(ctx,mine,clinics){
       const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
       // Codex on #132: the server's "no clinic" (or "past") outranks a held number; never tell a holder to travel to a
       // clinic that is not running. A day closed for new numbers still serves the numbers already issued.
-      const note=have&&d.travel!=='no_clinic'&&d.travel!=='past'?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
+      const note=have&&d.travel!=='no_clinic'&&d.travel!=='past'&&!dayPassed(d.date)?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
       const row=el('p',dayLabel(d.date)+': ');
       row.append(el('span',note));
       if(!have&&d.travel==='open')row.append(action(ctx,'Get a number',async()=>{
@@ -1426,6 +1444,32 @@ function clinicSettings(ctx,c){
       clinicDraft=null;return 'Saved. Patients see the new settings now.'}));
   return f;
 }
+// §15.2 (DA-242): one desk action cancels every live number of this clinic day and tells each app holder in the app.
+// Check first (a dry run), then confirm, as for a doctor's day (§9.8). Counts only: the desk learns nothing new.
+let cancelDayOpen=null;   // stays open across the 20-second refresh; a rebuild clears the check, so confirm needs a new one
+function cancelClinicDay(ctx,c){
+  const f=el('details','');f.className='clinic-settings';
+  const key=ctx.persona+'|'+c.id+'|'+c.date;if(cancelDayOpen===key)f.open=true;
+  f.ontoggle=()=>{cancelDayOpen=f.open?key:null};
+  f.append(el('summary','Cancel this clinic day'));
+  if(c.cancelled){f.append(el('p','This clinic day is cancelled. Its numbers were cancelled and app holders were told in the app.'));return f}
+  const reason=select(Object.entries(CANCEL_WORDS).map(([k,v])=>[k,cap(v)]));
+  const out=el('p','');out.setAttribute('role','status');
+  const send=(b,extra={})=>req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/cancel-day','POST',{date:b.date,reason_code:b.reason_code,...extra});
+  const walkIns=r=>r.walk_ins_to_tell?' '+plural(r.walk_ins_to_tell,'walk-in number has','walk-in numbers have')+' no contact: tell them at the desk.':'';
+  let s;
+  const go=action(ctx,'Cancel this clinic day',async()=>{
+    const r=await send(previewed(s));
+    return 'Clinic day cancelled. '+plural(r.numbers_cancelled,'number was','numbers were')+' cancelled; '+plural(r.patients_told,'patient was','patients were')+' told in the app.'+walkIns(r)},true,'Confirm: cancel this clinic day');
+  s=previewState(out,go);
+  reason.onchange=s.reset;
+  f.append(el('p','Every waiting or called number for '+dayLabel(c.date)+' is cancelled and no new numbers are given. Each app holder gets a message in the app (simulated: no SMS or e-mail). Numbers already seen or marked absent are kept.'),
+    field('Reason (the patient sees it)',reason),
+    previewButton(ctx,'Check who is affected','Check who is affected: how many numbers will be cancelled',s,out,go,()=>({date:c.date,reason_code:reason.value}),async b=>{
+      const r=await send(b,{dry_run:true});
+      return {ok:true,text:'This cancels '+plural(r.numbers_cancelled,'number','numbers')+': '+plural(r.patients_told,'patient','patients')+' will be told in the app.'+walkIns(r)}}),go,out);
+  return f;
+}
 function renderQueueDesk(ctx,clinics,q){
   const box=$('queue-mine');box.replaceChildren();
   const pick=dataOptions(select(clinics.map(c=>[c.id,c.name]),queueClinic.id));
@@ -1434,13 +1478,13 @@ function renderQueueDesk(ctx,clinics,q){
   day.onchange=()=>{queueClinic={...queueClinic,date:day.value};refresh()};
   box.append(field('Clinic',pick),field('Day',day));
   const c=q.clinic;
-  box.append(el('p',dayLabel(c.date)+(c.runs?'':' — no clinic on this day')+'. Now serving: '+(q.now_serving??'not started')+'. App numbers: '+q.app_issued+' (room '+q.app_room+'). Walk-ins: '+q.walk_in_issued+' (room '+q.walk_in_room+'). Capacity '+c.capacity+', walk-in reserve '+c.walk_in_reserve+'.'+(c.closed?' Closed for the day.':'')));
+  box.append(el('p',dayLabel(c.date)+(c.runs?'':' — no clinic on this day')+'. Now serving: '+(q.now_serving??'not started')+'. App numbers: '+q.app_issued+' (room '+q.app_room+'). Walk-ins: '+q.walk_in_issued+' (room '+q.walk_in_room+'). Capacity '+c.capacity+', walk-in reserve '+c.walk_in_reserve+'.'+(c.cancelled?' Clinic day cancelled by the hospital.':c.closed?' Closed for the day.':'')));
   const ops=el('div','');ops.className='ops';
   ops.append(action(ctx,'Give a walk-in number',async()=>{
     const t=await issueOnce('walk_in',c.id,c.date,key=>req(ctx,'/staff/queue/walk_in','POST',{clinic_id:c.id,date:c.date,idempotency_key:key}));
     return 'Walk-in number '+t.ticket_no+'. Write it down for the patient (reference '+t.reference+').'},!c.runs||c.closed||q.walk_in_room<=0));
   ops.append(action(ctx,'Close numbers for this day',async()=>{await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/close?date='+c.date,'POST');return 'Closed. Patients now see "Full" for '+dayLabel(c.date)+'.'},c.closed||!c.runs));
-  box.append(ops,clinicSettings(ctx,c));
+  box.append(ops,clinicSettings(ctx,c),cancelClinicDay(ctx,c));
   const list=$('queue-clinics');list.replaceChildren(el('h3','Numbers for '+dayLabel(c.date)));
   if(!q.tickets.length)list.append(el('p','No numbers yet for this day.'));
   const ACT={waiting:[['call','Call'],['cancel','Cancel']],called:[['done','Seen'],['no_show','Absent']]};
