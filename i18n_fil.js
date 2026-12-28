@@ -238,8 +238,9 @@
     'Doctor roster': 'Roster ng mga doktor',
     "Your hospital's own listing. Doctors are": 'Ang sariling listing ng inyong ospital. Ang mga doktor ay',
     'listed by your hospital, not verified': 'inilista ng inyong ospital, hindi beripikado',
-    'by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.':
-      'ng TrenovaHealth. Walang pagbura: i-deactivate ang doktor para maitago sila sa mga pasyente at mapanatili ang kanilang kasaysayan.',
+    'by TrenovaHealth. Deactivate a doctor here to hide them from patients and keep their history. To remove a doctor, or edit your hospital page and services, use the':
+      'ng TrenovaHealth. I-deactivate dito ang doktor para maitago sila sa mga pasyente at mapanatili ang kanilang kasaysayan. Para mag-alis ng doktor, o mag-edit ng page at mga serbisyo ng inyong ospital, gamitin ang',
+    'hospital admin app': 'app ng admin ng ospital',
     'Staff accounts': 'Mga account ng staff',
     "Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.":
       'Mga sign-in account para sa scheduling staff ng inyong ospital at mga sekretarya ng doktor. Hindi kailanman ipinapakita rito ang mga account ng pasyente.',

@@ -2461,6 +2461,16 @@ def ui_file(name:str):
     f=UI_DIR/name
     if not m or not f.is_file(): fail(404,"Not Found")
     return Response(f.read_text(encoding="utf-8"),media_type=UI_TYPES[m.group(1)])
+# ---- ADR-0004 D3 (TH-D8-L4b): the hospital admin app. Its page sits at /admin/ beside the /admin/* API, and its files are
+# served from /ui/admin/ (never under /admin/, so no file can collide with an API path). Static code with no data.
+ADMIN_DIR=Path(__file__).with_name("admin")
+@app.get("/admin/",response_class=HTMLResponse)   # "/admin" redirects here (redirect_slashes)
+def admin_app(): return (ADMIN_DIR/"index.html").read_text(encoding="utf-8")
+@app.get("/ui/admin/{name}")
+def admin_ui_file(name:str):
+    m=re.fullmatch(r"[a-z0-9_]+\.(js|css)",name)
+    if not m or not (ADMIN_DIR/name).is_file(): fail(404,"Not Found")
+    return Response((ADMIN_DIR/name).read_text(encoding="utf-8"),media_type=UI_TYPES[m.group(1)])
 # ---- §20 Hospital onboarding (G12): an operator script adds a hospital; its admin sees what is left to set up ----
 # There is deliberately no web route that creates a hospital (least privilege): the owner runs scripts/add_hospital.py.
 # §15's clinic body and rules live here (moved from §15) so that §20's admin add and §15's desk edit share them.
