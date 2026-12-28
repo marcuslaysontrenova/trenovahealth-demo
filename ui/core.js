@@ -24,12 +24,16 @@ function urlFor(path,s){const r=siteRoot(path);return s==='portal'?r+'portal/':r
 const loc=typeof location!=='undefined'?location:null;
 let homeOpen=false;
 let pendingSignIn=null;   // {seq, role} while a sign-in is in flight (Codex, #95: a door change must cancel it)    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
-let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
+let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session (through asSession), or null
+// ADR-0004 D4a (TH-D8-L3a): the server has one appointments role, `secretary`, with a scope. Until the appointments app
+// (TH-D8-L3b) replaces these screens, a hospital-wide one gets the former desk screens under the screen-only name 'desk';
+// what it may see is still decided by the server on every route.
+const asSession=v=>v&&v.role==='secretary'&&v.scope==='hospital'?{...v,role:'desk'}:v;
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
 let demoPersonas=true, registrationOpen=true;   // from GET /health (§2.8, DA-152)
 let signinSeq=0, signinChain=Promise.resolve();
 // DA-211: every demo persona has its name here, so no one reads "Signed in as your account".
-const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin','secretary-north':'North doctor\'s secretary','doctor-north':'North doctor (Dr. Demo A)'};
+const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','desk-north':'North appointments desk','desk-central':'Central appointments desk','admin-north':'North hospital admin','admin-central':'Central hospital admin','secretary-north':'North doctor\'s secretary','doctor-north':'North doctor (Dr. Demo A)'};
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
 async function call(path,method='GET',body,expect){
   // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
@@ -75,7 +79,7 @@ function startSignIn(path,body,role,done){
   return signinChain;
 }
 function adopt(v,done=''){
-  session=v;if(PERSONA_NAMES[v.persona])$('persona').value=v.persona;
+  session=asSession(v);if(PERSONA_NAMES[v.persona])$('persona').value=v.persona;
   if(v.account){$('acct-login').value='';$('acct-panel').open=false}
   showWho();
   refresh(done);   // not awaited: a slow load for one sign-in must never hold up the next

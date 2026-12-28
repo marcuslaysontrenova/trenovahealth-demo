@@ -1,7 +1,7 @@
 {
-  "build": "3e9a5a0",
-  "build_order": 1798472142,
-  "built_at": "2026-12-28T15:35:43Z",
+  "build": "e63d30d",
+  "build_order": 1798485160,
+  "built_at": "2026-12-28T19:12:40Z",
   "pyodide": "0.27.7",
   "pyodide_packages": [
     "annotated-types",

@@ -14,8 +14,10 @@ DB=Path(os.environ.get("TRENOVAHEALTH_DEMO_DB") or REPO_ROOT/"demo.sqlite3")
 DEMO = {
     "patient-a": ("patient","p-a",None),
     "patient-b": ("patient","p-b",None),
-    "staff-north": ("staff","s-north","north"),
-    "staff-central": ("staff","s-central","central"),
+    # ADR-0004 D4a (TH-D8-L3a): the hospital-wide appointments desks are `secretary` accounts with scope `hospital`. The
+    # actor ids stay s-north and s-central, so every existing row keeps its owner.
+    "desk-north": ("secretary","s-north","north"),
+    "desk-central": ("secretary","s-central","central"),
     "admin-north": ("admin","a-north","north"),        # contract §10.1: hospital roster admins
     "admin-central": ("admin","a-central","central"),
     "secretary-north": ("secretary","sec-north","north"),   # §14 (G3): Dr. Demo A's secretary; seeded assignment below
@@ -38,21 +40,34 @@ SESSION_TTL=3600            # §2.2: absolute lifetime; no sliding renewal
 SIGNIN_MAX_FAILS=5          # §2.3: failed passcodes per persona per window (hosted mode)
 SIGNIN_WINDOW=900
 API_DOCS=frozenset({"/docs","/redoc","/openapi.json","/docs/oauth2-redirect"})
-BOOKING_ROLES=("patient","staff","secretary")
-DESK_ROLES=("staff","secretary")   # confirm, cancel and record visits (§3, §4a); a secretary only for assigned doctors (§14)
+BOOKING_ROLES=("patient","secretary")
+# Confirm, cancel and record visits (§3, §4a), and every appointments route (§9, §12.9, §15): one role, `secretary`, told
+# apart by its scope (ADR-0004 D4a): `hospital` covers all of its hospital's doctors and clinics; `doctors` only those
+# assigned to it (§14). There is no `staff` role any more (TH-D8-L3a): its accounts became scope `hospital`.
+DESK_ROLES=("secretary",)
+SCOPES=("doctors","hospital")
 # §2.7: the only booking fields a non-patient may receive. An allow-list, so a new column is private by default.
-STAFF_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label","attendance","attendance_at","patient_name")   # allow-list: a new role gets no booking access until it is added here
-# §14 (G3): a doctor's secretary also gets the patient's contact number, for the assigned doctors' bookings only.
-SECRETARY_BOOKING_FIELDS=STAFF_BOOKING_FIELDS+("patient_contact",)
+# A hospital-wide desk (scope `hospital`) gets exactly what scheduling staff got before ADR-0004: never a contact number.
+DESK_BOOKING_FIELDS=("id","slot_id","state","expires","created","specialty","hospital_id","physician","hospital","starts_at","time_label","attendance","attendance_at","patient_name")   # allow-list: a new role gets no booking access until it is added here
+# §14 (G3): a doctor's secretary (scope `doctors`) also gets the patient's contact number, for the assigned doctors' bookings only.
+SECRETARY_BOOKING_FIELDS=DESK_BOOKING_FIELDS+("patient_contact",)
 SECRETARY_IDENTITY_STATES=("requested","confirmed")   # submitted by the patient; a 120 s checkout or ended booking shows no one
 # §19 (G10): the treating doctor sees their own patients' name and number (directive #11), on the same states, through an allow-list.
-DOCTOR_BOOKING_FIELDS=STAFF_BOOKING_FIELDS+("patient_contact",)
+DOCTOR_BOOKING_FIELDS=DESK_BOOKING_FIELDS+("patient_contact",)
 DOCTOR_IDENTITY_STATES=("requested","confirmed")
+# ADR-0004 D4a: THE one place a non-patient's booking fields are chosen, keyed by (role, scope). Two appointments field
+# sets that never mix: a hospital-wide desk can never be given the doctor's-secretary set by assigning it anything.
+BOOKING_FIELDS={("secretary","hospital"):DESK_BOOKING_FIELDS,("secretary","doctors"):SECRETARY_BOOKING_FIELDS,
+                ("doctor",None):DOCTOR_BOOKING_FIELDS}
+# Which submitted states show who a booking is for, by the same key: the desk on confirmed visits only (check-in, owner
+# amendment 27 Dec), a doctor's secretary and the treating doctor on requested and confirmed ones.
+IDENTITY_STATES={("secretary","hospital"):("confirmed",),("secretary","doctors"):SECRETARY_IDENTITY_STATES,
+                 ("doctor",None):DOCTOR_IDENTITY_STATES}
 # DA-216 (lead decision, 28 Dec; directive #11): the desk and a secretary may see who a visit is for, the doctor and the
 # time (§2.7 rule 2, §14), never its clinical category. A booking that carries a patient's name or number reaches them
 # without these fields. Unnamed bookings keep the specialty (no identity is linked to it); the treating doctor keeps it.
 NAMED_BOOKING_DROP=("specialty",)
-NAMED_BOOKING_DROP_ROLES=("staff","secretary")
+NAMED_BOOKING_DROP_ROLES=("secretary",)
 VISIT_ROLES=DESK_ROLES+("doctor",)   # record attendance (§4a); a doctor only on their own bookings, and never confirm or cancel
 def auth_mode():
     """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
@@ -675,9 +690,10 @@ def list_bookings(id=Depends(identity)):
         # §4: each booking carries its own appointment: the doctor and time it was made for (RC-3 review #85), so
         # staff editing a released slot never rewrites history. Names and specialties are resolved at read time
         # through the doctor's id (§10.5), so a renamed doctor reads correctly everywhere.
+        scope=desk_scope(c,actor) if role=="secretary" else None   # ADR-0004 D4a: read on every request
         if role=="patient": where,arg=("b.patient_id=?",(actor,))
-        elif role=="staff": where,arg=("s.hospital_id=?",(tenant,))
         elif role=="doctor": where,arg=("s.hospital_id=? AND "+DOCTOR_OWN_SQL,(tenant,actor))   # §19: own bookings only
+        elif scope=="hospital": where,arg=("s.hospital_id=?",(tenant,))   # the hospital-wide desk: every doctor here
         else: where,arg=("s.hospital_id=? AND "+ASSIGNED_SQL,(tenant,actor))   # §14: assigned doctors only, read per request
         rows=c.execute("SELECT b.*,COALESCE(a.specialty,p.specialty,s.specialty) specialty,s.hospital_id,"
                        "COALESCE(p.name,s.physician) physician,h.name hospital,h.booking_mode,h.confirm_window_h confirm_window_hours "
@@ -690,29 +706,23 @@ def list_bookings(id=Depends(identity)):
             d=dict(r); d.pop("appt_physician_id"); d.pop("attendance_by")   # §4a: who recorded a visit is audited, not shown
             slot={"starts_at":d.pop("appt_starts_at"),"start_label":d.pop("appt_start_label")}
             d["starts_at"]=iso_utc(slot["starts_at"]); d["time_label"]=time_label(slot)
-            # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so staff
-            # get the appointment through an allow-list. Owner amendment (27 Dec, check-in): for a CONFIRMED booking the
-            # desk also sees the patient's name, to check the right person in. Nothing else: no id, contact or links.
-            if role=="staff":
-                d["patient_name"]=patient_name(c,d["patient_id"]) if d["state"]=="confirmed" else None
-            elif role=="secretary":
-                # §14: name and number of the assigned doctors' submitted bookings, to call and confirm. Each one is logged.
-                shown=d["state"] in SECRETARY_IDENTITY_STATES
+            # §2.7 (owner directive #11): which doctor and specialty a patient sees reveals their condition, so every
+            # non-patient gets the appointment through the allow-list for its role and scope (BOOKING_FIELDS, the one place).
+            # Owner amendment (27 Dec, check-in): the hospital-wide desk sees the name of a CONFIRMED visit, to check the
+            # right person in; nothing else (no id, contact or links). §14: a doctor's secretary sees name and number of
+            # the assigned doctors' submitted bookings, to call and confirm; §19: the treating doctor, of their own.
+            if role!="patient":
+                fields=BOOKING_FIELDS[(role,scope)]
+                shown=d["state"] in IDENTITY_STATES[(role,scope)]
                 d["patient_name"]=patient_name(c,d["patient_id"]) if shown else None
-                d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
-                if shown: audit(c,actor,"secretary_view",d["id"])
-            elif role=="doctor":
-                # §19: the treating doctor sees who their own submitted bookings are for. Each one is logged.
-                shown=d["state"] in DOCTOR_IDENTITY_STATES
-                d["patient_name"]=patient_name(c,d["patient_id"]) if shown else None
-                d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
-                if shown: audit(c,actor,"doctor_view",d["id"])
-            fields={"staff":STAFF_BOOKING_FIELDS,"secretary":SECRETARY_BOOKING_FIELDS,"doctor":DOCTOR_BOOKING_FIELDS}.get(role)
+                if "patient_contact" in fields: d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
+                if shown and role=="doctor": audit(c,actor,"doctor_view",d["id"])        # each one is logged
+                elif shown and scope=="doctors": audit(c,actor,"secretary_view",d["id"])
             row=d if role=="patient" else {k:d[k] for k in fields}
             if role in NAMED_BOOKING_DROP_ROLES and (row.get("patient_name") or row.get("patient_contact")):
                 for k in NAMED_BOOKING_DROP: row.pop(k,None)   # DA-216: no clinical category next to a name
             out.append(row)
-        if role=="staff" and any(x.get("patient_name") for x in out):
+        if scope=="hospital" and any(x.get("patient_name") for x in out):
             audit(c,actor,"view_patient_names",tenant)   # every view of names is logged (same rule as §14)
         return out
 @app.post("/bookings/{bid}/confirm")
@@ -885,9 +895,11 @@ class SlotIn(BaseModel):
     physician_id:str=Field(min_length=1,max_length=80)
     starts_at:str=Field(min_length=1,max_length=40)
     fee_php:int|None=Field(ge=0,le=1_000_000)
-def staff_only(id):
+def desk_only(id):
+    """ADR-0004 D4: every appointments route (§9, §12.9, §15) is for the `secretary` role, of either scope. What it may
+    touch is then filtered by scope on every request (desk_doctor, desk_clinic, desk_doctor_sql), 404 outside it."""
     role,actor,tenant=id
-    if role!="staff": fail(403,"Staff only")
+    if role!="secretary": fail(403,"Staff only")   # message unchanged (contract §9.1)
     return actor,tenant
 def parse_start(text):
     """§9.1: ISO 8601 with a UTC offset, in the future and at most 90 days ahead -> UTC epoch."""
@@ -898,10 +910,11 @@ def parse_start(text):
     if time_passed(epoch,now): fail(422,"starts_at must be in the future")
     if epoch>now+MAX_AHEAD: fail(422,"starts_at must be at most 90 days ahead")
     return epoch
-def own_slot(c,slot_id,tenant):
-    """A slot at another hospital is indistinguishable from a missing one (§9.1)."""
+def own_slot(c,slot_id,tenant,actor):
+    """A slot at another hospital, or of a doctor outside the account's scope (ADR-0004 D4), is indistinguishable from
+    a missing one (§9.1)."""
     row=c.execute("SELECT * FROM slots WHERE id=?",(slot_id,)).fetchone()
-    return row if row and row["hospital_id"]==tenant else None
+    return row if row and row["hospital_id"]==tenant and desk_doctor(c,actor,tenant,row["physician_id"]) else None
 def staff_slot(c,slot_id):
     d=dict(c.execute(SLOT_VIEW+" WHERE s.id=?",(slot_id,)).fetchone()); d["physician"]=d["dname"]; d["specialty"]=d["dspec"]
     b=slot_taken(c,slot_id)
@@ -934,7 +947,7 @@ def time_clash(c,tenant,pid,start,exclude):
     return slot_clash(start,others,(t[0] if t else DEFAULT_SLOT_MINUTES)*60)
 @app.put("/staff/slots/{slot_id}")
 def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     if {"physician","specialty"} & set(body.model_extra or {}): fail(422,"Choose the doctor from the hospital roster (physician_id)")
     starts=parse_start(body.starts_at)
     init()
@@ -942,8 +955,11 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
         existing=c.execute("SELECT * FROM slots WHERE id=?",(slot_id,)).fetchone()
         now=time.time()
         if existing and existing["hospital_id"]!=tenant: fail(404,"Slot not found")
+        # ADR-0004 D4: a time of a doctor outside this account's scope reads as missing, and so does that doctor.
+        if existing and not desk_doctor(c,actor,tenant,existing["physician_id"]): fail(404,"Slot not found")
         label=datetime.fromtimestamp(starts,MANILA).strftime("%a %d %b %H:%M")
         doc=roster_doctor(c,tenant,body.physician_id); pid=body.physician_id
+        if not desk_doctor(c,actor,tenant,pid): fail(404,"Doctor not found")
         if day_cancelled(c,tenant,pid,starts): fail(409,"This doctor's day is cancelled")   # §9.8
         # §9.2 (DA-230): a new time, a moved time or a restored time must not double-book the doctor here. A resend or a
         # fee change of a live slot keeps its own time, so it is not re-checked.
@@ -972,20 +988,21 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
         return staff_slot(c,slot_id)
 @app.post("/staff/slots/{slot_id}/verify")
 def verify_slot(slot_id:str=SlotId,id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     init()
     with booking_operation() as c:
-        if not own_slot(c,slot_id,tenant): fail(404,"Slot not found")
+        if not own_slot(c,slot_id,tenant,actor): fail(404,"Slot not found")
         c.execute("UPDATE slots SET updated=? WHERE id=?",(time.time(),slot_id)); audit(c,actor,"slot_verify",slot_id)
         time_opened(c,slot_id)
         return staff_slot(c,slot_id)
 @app.get("/staff/schedule")
 def staff_schedule(id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     init()
     with tx() as c:
         expire(c)
-        ids=[r["id"] for r in c.execute("SELECT id FROM slots WHERE hospital_id=? AND withdrawn IS NULL ORDER BY starts_at IS NULL, starts_at, id",(tenant,))]
+        only,args=desk_doctor_sql(c,actor,tenant,"physician_id")   # ADR-0004 D4: the account's doctors only
+        ids=[r["id"] for r in c.execute("SELECT id FROM slots WHERE hospital_id=? AND withdrawn IS NULL"+only+" ORDER BY starts_at IS NULL, starts_at, id",(tenant,)+args)]
         return [staff_slot(c,i) for i in ids]
 # ---- Hospital roster (contract §10, A21). Each hospital admin maintains its own listing only.
 def admin_only(id):
@@ -1232,16 +1249,17 @@ def list_messages(id=Depends(identity)):
         expire(c)   # a lazily reaped hold may open a time; its offers belong in this answer
         rows=c.execute("SELECT id,kind,body,channel,created,booking_id,waitlist_id,slot_id FROM outbox WHERE recipient=? ORDER BY created DESC,id DESC",(actor,)).fetchall()
         return [dict(r) for r in rows]
-def queue_reminders(c,tenant,now=None):
+def queue_reminders(c,tenant,now=None,only=("",())):
     """§12.9: queue a reminder for each confirmed appointment of this hospital in the next 24 h, once per booking.
-    Shared by the staff button and the periodic job (§17.3). Returns (created, skipped duplicates)."""
+    Shared by the desk's button and the periodic job (§17.3). `only` narrows the button to the account's doctors
+    (desk_doctor_sql on the booking's own doctor, ADR-0004 D4); the job covers the hospital. Returns (created, skipped)."""
     now=now if now is not None else time.time(); created=skipped=0
     # §4: a booking keeps the appointment it was made for, so the window and the text use its own time (appt_starts_at),
     # falling back to the slot's start only for a booking without one (lead decision on #118).
     appt="COALESCE(b.appt_starts_at,v.starts_at)"
     rows=c.execute("SELECT b.id bid,b.patient_id,v.*,"+appt+" appt_at FROM bookings b JOIN ("+SLOT_VIEW+") v ON v.id=b.slot_id "
-                   "WHERE b.state='confirmed' AND v.hospital_id=? AND "+upcoming_sql(appt)+" AND "+appt+"<=? ORDER BY appt_at,b.id",
-                   (tenant,now,now+REMINDER_WINDOW)).fetchall()
+                   "WHERE b.state='confirmed' AND v.hospital_id=? AND "+upcoming_sql(appt)+" AND "+appt+"<=?"+only[0]+" ORDER BY appt_at,b.id",
+                   (tenant,now,now+REMINDER_WINDOW)+only[1]).fetchall()
     for r in rows:
         when=time_label({"starts_at":r["appt_at"],"start_label":r["start_label"]})
         body=(f"Reminder: your appointment with {r['dname']} at {r['hospital_name']} is on {when}. "
@@ -1251,9 +1269,9 @@ def queue_reminders(c,tenant,now=None):
     return created,skipped
 @app.post("/reminders/simulate")
 def simulate_reminders(id=Depends(identity)):
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     with booking_operation() as c:
-        created,skipped=queue_reminders(c,tenant)
+        created,skipped=queue_reminders(c,tenant,only=desk_doctor_sql(c,actor,tenant,"COALESCE(b.appt_physician_id,v.physician_id)"))
         audit(c,actor,"reminder_simulated",f"{tenant}:created={created},skipped={skipped}")
         return {"created":created,"skipped_duplicates":skipped}
 # ---- Sessions (contract §2.2–2.4, A13, #37)
@@ -1266,6 +1284,8 @@ class SignIn(BaseModel):
 def session_view(persona,expires):
     role,actor,tenant=principal(persona)
     v={"persona":persona,"role":role,"tenant":tenant,"expires":expires,"mode":auth_mode()}
+    if role=="secretary":   # ADR-0004 D4a: which appointments account this is; the server still decides every route
+        r=account_row(actor); v["scope"]=r["scope"] if r is not None else None
     if persona.startswith(ACCOUNT_PREFIX):
         r=account_row(persona[len(ACCOUNT_PREFIX):])
         v.update({"account":True,"name":r["name"],"must_change_password":bool(r["must_change"])})
@@ -1348,36 +1368,57 @@ PASSWORD_MAX=200   # the API models' max_length; the operator script enforces it
 PASSWORD_CHANGE_PATHS=frozenset({"/session","/account/password"})
 # The demo personas are seeded accounts with the same actor ids, so every existing row keeps its owner. They have no
 # password: they sign in only as personas (§2.2).
-SEED_ACCOUNTS=[("p-a","patient",None,"Patient A"),("p-b","patient",None,"Patient B"),
-               ("s-north","staff","north","North scheduling staff"),("s-central","staff","central","Central scheduling staff"),
-               ("a-north","admin","north","North hospital admin"),("a-central","admin","central","Central hospital admin"),
-               ("sec-north","secretary","north","Dr. Demo A's secretary (North)"),
-               ("doc-north","doctor","north","Dr. Demo A (North)")]
-ACCOUNTS_DDL="""CREATE TABLE IF NOT EXISTS {name}(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('patient','staff','secretary','admin','doctor')),
+SEED_ACCOUNTS=[("p-a","patient",None,"Patient A",None),("p-b","patient",None,"Patient B",None),
+               ("s-north","secretary","north","North appointments desk","hospital"),("s-central","secretary","central","Central appointments desk","hospital"),
+               ("a-north","admin","north","North hospital admin",None),("a-central","admin","central","Central hospital admin",None),
+               ("sec-north","secretary","north","Dr. Demo A's secretary (North)","doctors"),
+               ("doc-north","doctor","north","Dr. Demo A (North)",None)]
+# The names the two desk personas had before ADR-0004; a seeded row still carrying one is renamed when it is migrated.
+OLD_SEED_NAMES={"s-north":"North scheduling staff","s-central":"Central scheduling staff"}
+# ADR-0004 D4a: `scope` is set for a secretary and only for one: `doctors` (named doctors, with contact numbers) or
+# `hospital` (every doctor and clinic, never a contact number). There is no `staff` role.
+ACCOUNTS_DDL="""CREATE TABLE IF NOT EXISTS {name}(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('patient','secretary','admin','doctor')),
         tenant TEXT REFERENCES hospitals(id), name TEXT NOT NULL, login TEXT UNIQUE, phone TEXT, password_hash TEXT,
         must_change INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, created_by TEXT NOT NULL,
-        CHECK((role='patient')=(tenant IS NULL)))"""
+        scope TEXT CHECK(scope IN ('doctors','hospital')),
+        CHECK((role='patient')=(tenant IS NULL)), CHECK((role='secretary')=(scope IS NOT NULL)))"""
+MIGRATION_ACTOR="system:migration"
 def migrate_accounts(c):
     """§2.8, idempotent. `login` is unique and normalised (a phone as +639XXXXXXXXX, or a lower-case username)."""
     c.execute(ACCOUNTS_DDL.format(name="accounts"))
-    # §14 (G3), §19 (G10): the role list gained 'secretary' and 'doctor'. SQLite cannot alter a CHECK, so an older table is
-    # rebuilt once, in this transaction (nothing references accounts by foreign key; every row and id is kept).
+    # §14 (G3), §19 (G10): the role list gained 'secretary' and 'doctor'; ADR-0004 D4a (TH-D8-L3a): 'staff' is gone and a
+    # secretary has a scope. SQLite cannot alter a CHECK, so an older table is rebuilt once, in this transaction, keeping
+    # every row and id: each `staff` account becomes `secretary` with scope `hospital` (exactly the fields it saw before,
+    # never a contact number), with one `secretary_scope_hospital` audit row each; an existing secretary keeps scope
+    # `doctors`, which is what it was.
     ddl=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'").fetchone()[0]
-    if "'secretary'" not in ddl or "'doctor'" not in ddl:
+    if "'secretary'" not in ddl or "'doctor'" not in ddl or "'staff'" in ddl or not re.search(r"\bscope\s+TEXT\b",ddl):
         # §19: tables that point at accounts (secretary_doctors, doctor_accounts) would block the DROP, even deferred, so
         # their rows are set aside and put back unchanged in the same transaction.
         children=[t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                   if any(f[2]=="accounts" for f in c.execute(f"PRAGMA foreign_key_list('{t}')").fetchall())]
         kept={t:[tuple(r) for r in c.execute(f"SELECT * FROM '{t}'")] for t in children}
         for t in children: c.execute(f"DELETE FROM '{t}'")
+        migrated=[r[0] for r in c.execute("SELECT id FROM accounts WHERE role='staff' ORDER BY id")]
+        unknown=[r[0] for r in c.execute("SELECT DISTINCT role FROM accounts WHERE role NOT IN ('patient','staff','secretary','admin','doctor')")]
+        if unknown: raise RuntimeError(f"accounts hold unknown roles {unknown}; refusing to migrate")   # fail closed
+        has_scope="scope" in {r[1] for r in c.execute("PRAGMA table_info(accounts)")}
+        scope_of="scope" if has_scope else "NULL"
         c.execute(ACCOUNTS_DDL.format(name="accounts_new"))
-        c.execute("INSERT INTO accounts_new SELECT id,role,tenant,name,login,phone,password_hash,must_change,disabled,created,created_by FROM accounts")
+        c.execute("INSERT INTO accounts_new(id,role,tenant,name,login,phone,password_hash,must_change,disabled,created,created_by,scope) "
+                  "SELECT id,CASE role WHEN 'staff' THEN 'secretary' ELSE role END,tenant,name,login,phone,password_hash,must_change,disabled,created,created_by,"
+                  f"CASE role WHEN 'staff' THEN 'hospital' WHEN 'secretary' THEN COALESCE({scope_of},'doctors') ELSE NULL END FROM accounts")
         c.execute("DROP TABLE accounts"); c.execute("ALTER TABLE accounts_new RENAME TO accounts")
         for t,rows in kept.items():
             if rows: c.executemany(f"INSERT INTO '{t}' VALUES({','.join('?'*len(rows[0]))})",rows)
+        for aid in migrated:
+            audit(c,MIGRATION_ACTOR,"secretary_scope_hospital","account:"+aid)
+            if aid in OLD_SEED_NAMES:
+                new_name=next(x[3] for x in SEED_ACCOUNTS if x[0]==aid)
+                c.execute("UPDATE accounts SET name=? WHERE id=? AND created_by='seed' AND name=?",(new_name,aid,OLD_SEED_NAMES[aid]))
     now=time.time()
-    for aid,role,tenant,name in SEED_ACCOUNTS:
-        c.execute("INSERT OR IGNORE INTO accounts(id,role,tenant,name,created,created_by) VALUES(?,?,?,?,?,'seed')",(aid,role,tenant,name,now))
+    for aid,role,tenant,name,scope in SEED_ACCOUNTS:
+        c.execute("INSERT OR IGNORE INTO accounts(id,role,tenant,name,created,created_by,scope) VALUES(?,?,?,?,?,'seed',?)",(aid,role,tenant,name,now,scope))
 def hash_password(pw,iters=None):
     iters=iters or ACCOUNT_ITERS; salt=secrets.token_bytes(16)
     return f"pbkdf2_sha256${iters}${salt.hex()}${hashlib.pbkdf2_hmac('sha256',pw.encode(),salt,iters).hex()}"
@@ -1417,15 +1458,51 @@ def migrate_secretaries(c):
     new=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='secretary_doctors'").fetchone() is None
     c.execute("""CREATE TABLE IF NOT EXISTS secretary_doctors(secretary_id TEXT NOT NULL REFERENCES accounts(id), hospital_id TEXT NOT NULL REFERENCES hospitals(id),
         physician_id TEXT NOT NULL REFERENCES physicians(id), created REAL NOT NULL, created_by TEXT NOT NULL, PRIMARY KEY(secretary_id,physician_id))""")
+    c.execute(SECRETARY_CLINICS_DDL)   # ADR-0004 D4b
     # Seeded once, when the table is created: init() runs on every request, so a later removal must stay removed.
     if new and c.execute("SELECT 1 FROM affiliations WHERE hospital_id='north' AND physician_id='phy-dr-demo-a'").fetchone():
         c.execute("INSERT OR IGNORE INTO secretary_doctors VALUES('sec-north','north','phy-dr-demo-a',?,'seed')",(time.time(),))
+# ADR-0004 D4b: OPD clinics have no doctor (opd_clinics has no doctor column), so a doctor's secretary is assigned
+# clinics directly, like doctors. A hospital-wide desk covers every clinic of its hospital without rows here.
+SECRETARY_CLINICS_DDL="""CREATE TABLE IF NOT EXISTS secretary_clinics(secretary_id TEXT NOT NULL REFERENCES accounts(id),
+    hospital_id TEXT NOT NULL REFERENCES hospitals(id), clinic_id TEXT NOT NULL REFERENCES opd_clinics(id), created REAL NOT NULL,
+    created_by TEXT NOT NULL, PRIMARY KEY(secretary_id,clinic_id))"""
+def desk_scope(c,actor):
+    """ADR-0004 D4a: this appointments account's scope, `doctors` or `hospital`, read on every request like its
+    assignments, so an audited scope change takes effect at once. Anything else fails closed."""
+    r=c.execute("SELECT role,scope FROM accounts WHERE id=?",(actor,)).fetchone()
+    if r is None or r["role"]!="secretary" or r["scope"] not in SCOPES: fail(403,"Staff only")
+    return r["scope"]
+def desk_doctor(c,actor,tenant,pid):
+    """True when this doctor is in the account's scope right now: every doctor of its hospital for scope `hospital`,
+    else only one assigned to it (§14). The caller has checked that the doctor belongs to this hospital."""
+    if desk_scope(c,actor)=="hospital": return True
+    return c.execute("SELECT 1 FROM secretary_doctors WHERE secretary_id=? AND hospital_id=? AND physician_id=?",
+                     (actor,tenant,pid)).fetchone() is not None
+def desk_doctor_sql(c,actor,tenant,col):
+    """The same rule as desk_doctor() as an SQL filter on a doctor-id column, for lists: ('', ()) for scope `hospital`."""
+    if desk_scope(c,actor)=="hospital": return "",()
+    return f" AND {col} IN (SELECT physician_id FROM secretary_doctors WHERE secretary_id=? AND hospital_id=?)",(actor,tenant)
+def desk_clinic_ok(c,actor,tenant,clinic_id):
+    """DA-297 (fixed in TH-D8-L3a): a clinic the admin removed (archived, §22.4) is out of scope for every desk. The admin
+    can archive only with no number still waiting or called today or later, so no live holder is stranded; reactivating
+    it (admin) brings it back, assignments included."""
+    if desk_scope(c,actor)=="hospital":
+        return c.execute("SELECT 1 FROM opd_clinics WHERE id=? AND hospital_id=? AND archived IS NULL",(clinic_id,tenant)).fetchone() is not None
+    return c.execute("SELECT 1 FROM secretary_clinics k JOIN opd_clinics o ON o.id=k.clinic_id AND o.hospital_id=k.hospital_id "
+                     "WHERE k.secretary_id=? AND k.hospital_id=? AND k.clinic_id=? AND o.archived IS NULL",(actor,tenant,clinic_id)).fetchone() is not None
+def desk_clinic(c,actor,tenant,clinic_id):
+    """§15 (D4b): an OPD clinic of this hospital in the account's scope. Another hospital's clinic, or one outside the
+    scope, reads as missing (A11)."""
+    if not desk_clinic_ok(c,actor,tenant,clinic_id): fail(404,"Clinic not found")
+    return c.execute("SELECT * FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
 def desk_may(c,role,actor,bid):
-    """Staff act on every booking at their hospital (the caller has checked the hospital); a secretary only on the
-    bookings of a doctor assigned to them right now, so removing an assignment takes effect at once; a doctor (§19)
-    only on their own."""
+    """A hospital-wide desk acts on every booking at its hospital (the caller has checked the hospital); a doctor's
+    secretary only on the bookings of a doctor assigned to them right now, so removing an assignment takes effect at
+    once; a doctor (§19) only on their own. Any other role: never (fail closed)."""
     if role=="doctor": return doctor_owns(c,actor,bid)
-    if role!="secretary": return True
+    if role!="secretary": return False
+    if desk_scope(c,actor)=="hospital": return True
     return c.execute("SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND "+ASSIGNED_SQL,(bid,actor)).fetchone() is not None
 def patient_contact(c,patient_id):
     r=c.execute("SELECT phone FROM accounts WHERE id=?",(patient_id,)).fetchone()
@@ -1522,23 +1599,26 @@ def change_password(body:PasswordIn,request:Request,id=Depends(identity)):
     if not ok: fail(409,"Your account changed while you were doing this. Sign in again")
     return {"ok":True}
 # Hospital admins manage their own hospital's staff accounts (§2.8). Patients' accounts are never listed.
-STAFF_ACCOUNT_FIELDS=("id","role","name","login","disabled","must_change_password","created","doctors","physician")
-HOSPITAL_ACCOUNT_ROLES=("staff","secretary","doctor")   # what a hospital admin creates and manages (§2.8, §14, §19)
+STAFF_ACCOUNT_FIELDS=("id","role","scope","name","login","disabled","must_change_password","created","doctors","clinics","physician")
+HOSPITAL_ACCOUNT_ROLES=("secretary","doctor")   # what a hospital admin creates and manages (§2.8, §14, §19; ADR-0004 D4a)
 def staff_account_view(r,c=None):
-    doctors=None
-    if r["role"]=="secretary" and c is not None:   # §14: the doctors this secretary works for, by roster name
+    doctors=clinics=None
+    if r["role"]=="secretary" and c is not None:   # §14: the doctors and (D4b) clinics this secretary works for, by name
         doctors=[{"id":d["physician_id"],"name":d["name"]} for d in c.execute(
             "SELECT d.physician_id,p.name FROM secretary_doctors d JOIN physicians p ON p.id=d.physician_id "
             "WHERE d.secretary_id=? AND d.hospital_id=? ORDER BY p.name,d.physician_id",(r["id"],r["tenant"]))]
+        clinics=[{"id":k["clinic_id"],"name":k["name"]} for k in c.execute(
+            "SELECT k.clinic_id,o.name FROM secretary_clinics k JOIN opd_clinics o ON o.id=k.clinic_id "
+            "WHERE k.secretary_id=? AND k.hospital_id=? ORDER BY o.name,k.clinic_id",(r["id"],r["tenant"]))]
     physician=None
     if r["role"]=="doctor" and c is not None:   # §19: the roster entry this doctor account is, by roster name
         d=c.execute("SELECT d.physician_id,p.name FROM doctor_accounts d JOIN physicians p ON p.id=d.physician_id "
                     "WHERE d.account_id=? AND d.hospital_id=?",(r["id"],r["tenant"])).fetchone()
         physician={"id":d["physician_id"],"name":d["name"]} if d else None
-    return {"id":r["id"],"role":r["role"],"name":r["name"],"login":r["login"],"disabled":bool(r["disabled"]),
-            "must_change_password":bool(r["must_change"]),"created":r["created"],"doctors":doctors,"physician":physician}
+    return {"id":r["id"],"role":r["role"],"scope":r["scope"],"name":r["name"],"login":r["login"],"disabled":bool(r["disabled"]),
+            "must_change_password":bool(r["must_change"]),"created":r["created"],"doctors":doctors,"clinics":clinics,"physician":physician}
 def own_staff_account(c,tenant,aid,role=None):
-    r=c.execute("SELECT * FROM accounts WHERE id=? AND role IN ('staff','secretary','doctor') AND tenant=? AND login IS NOT NULL",(aid,tenant)).fetchone()
+    r=c.execute("SELECT * FROM accounts WHERE id=? AND role IN ('secretary','doctor') AND tenant=? AND login IS NOT NULL",(aid,tenant)).fetchone()
     if r is not None and role is not None and r["role"]!=role: r=None
     if r is None: fail(404,"Account not found")
     return r
@@ -1547,8 +1627,33 @@ class StaffAccountIn(BaseModel):
     name:str=Field(min_length=1,max_length=80)
     login:str=Field(min_length=3,max_length=40)
     password:str=Field(min_length=1,max_length=200)
-    role:str=Field(default="staff",pattern=r"^(staff|secretary|doctor)$")   # §14: a doctor's secretary; §19: a doctor
+    role:str=Field(pattern=r"^(secretary|doctor)$")   # ADR-0004 D4a: an appointments account (§14) or a doctor (§19)
+    # ADR-0004 D4a: required for a secretary, refused otherwise. `hospital` covers every doctor and clinic and never sees a
+    # contact number; `doctors` must name at least one doctor here (doctor_ids), and sees name and number for them only.
+    scope:str|None=Field(default=None,pattern=r"^(doctors|hospital)$")
+    doctor_ids:list[str]|None=Field(default=None,max_length=50)
     physician_id:str|None=Field(default=None,min_length=1,max_length=80)   # §19: required for a doctor, refused otherwise
+class ScopeIn(BaseModel):
+    """ADR-0004 D4a: an explicit, audited change between the two scopes. `doctors` names at least one doctor."""
+    model_config=ConfigDict(extra="forbid")
+    scope:str=Field(pattern=r"^(doctors|hospital)$")
+    doctor_ids:list[str]|None=Field(default=None,max_length=50)
+def check_scope(c,tenant,scope,doctor_ids):
+    """ADR-0004 D4a: a `doctors` account names at least one doctor of this hospital's roster; a `hospital` desk names none
+    (it already covers every doctor, and naming doctors must never be a way to give it contact numbers). Returns the
+    distinct doctor ids, in the order given."""
+    ids=list(dict.fromkeys(doctor_ids or []))
+    if scope=="hospital":
+        if ids: fail(422,"A hospital-wide desk names no doctors: it covers all of them, and never sees contact numbers")
+        return []
+    if not ids: fail(422,"A doctor's secretary must name at least one doctor (doctor_ids)")
+    for pid in ids:
+        if not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone(): fail(404,"Doctor not found")
+    return ids
+def assign_doctors(c,actor,tenant,aid,ids):
+    for pid in ids:
+        if c.execute("INSERT OR IGNORE INTO secretary_doctors VALUES(?,?,?,?,?)",(aid,tenant,pid,time.time(),actor)).rowcount:
+            audit(c,actor,"secretary_assigned",f"account:{aid}:{pid}")
 class TempPasswordIn(BaseModel):
     model_config=ConfigDict(extra="forbid")
     password:str=Field(min_length=1,max_length=200)
@@ -1557,7 +1662,7 @@ AccountId=PathParam(min_length=1,max_length=60)
 def list_staff_accounts(id=Depends(identity)):
     actor,tenant=real_admin(id); init()
     with tx() as c:
-        return [staff_account_view(r,c) for r in c.execute("SELECT * FROM accounts WHERE role IN ('staff','secretary','doctor') AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,)).fetchall()]
+        return [staff_account_view(r,c) for r in c.execute("SELECT * FROM accounts WHERE role IN ('secretary','doctor') AND tenant=? AND login IS NOT NULL ORDER BY name,id",(tenant,)).fetchall()]
 @app.post("/admin/accounts",status_code=201)
 def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
     actor,tenant=real_admin(id); init()
@@ -1566,17 +1671,41 @@ def create_staff_account(body:StaffAccountIn,id=Depends(identity)):
     if not USER_RE.match(login): fail(422,"Username: 3 to 40 lower-case letters, digits, dots, dashes or underscores")
     if phone_shaped(login): fail(422,"A username cannot be a phone number")
     if (body.role=="doctor")!=(body.physician_id is not None): fail(422,"A doctor account needs physician_id; other accounts take none")
+    if (body.role=="secretary")!=(body.scope is not None): fail(422,"An appointments account needs scope (doctors or hospital); a doctor account takes none")
+    if body.role!="secretary" and body.doctor_ids is not None: fail(422,"Only a doctor's secretary names doctors (doctor_ids)")
     check_password_rules(body.password)
-    pw=hash_password(body.password); aid=f"{ {'secretary':'sec','doctor':'doc'}.get(body.role,'s')}-{tenant}-{secrets.token_hex(4)}"
+    pw=hash_password(body.password); aid=f"{ {'secretary':'sec','doctor':'doc'}[body.role]}-{tenant}-{secrets.token_hex(4)}"
     with tx() as c:
         if body.role=="doctor": check_doctor_link(c,tenant,body.physician_id)   # §19: own roster, one account per doctor
+        ids=check_scope(c,tenant,body.scope,body.doctor_ids) if body.role=="secretary" else []
         if c.execute("SELECT 1 FROM accounts WHERE login=?",(login,)).fetchone(): fail(409,"This username is taken")
-        c.execute("INSERT INTO accounts(id,role,tenant,name,login,password_hash,must_change,created,created_by) VALUES(?,?,?,?,?,?,1,?,?)",
-                  (aid,body.role,tenant,name,login,pw,time.time(),actor))
+        c.execute("INSERT INTO accounts(id,role,tenant,name,login,password_hash,must_change,created,created_by,scope) VALUES(?,?,?,?,?,?,1,?,?,?)",
+                  (aid,body.role,tenant,name,login,pw,time.time(),actor,body.scope))
         if body.role=="doctor":
             c.execute("INSERT INTO doctor_accounts(account_id,hospital_id,physician_id,created,created_by) VALUES(?,?,?,?,?)",
                       (aid,tenant,body.physician_id,time.time(),actor))
-        audit(c,actor,{"staff":"staff_account_created","secretary":"secretary_account_created","doctor":"doctor_account_created"}[body.role],"account:"+aid)
+        audit(c,actor,{"secretary":"secretary_account_created","doctor":"doctor_account_created"}[body.role],"account:"+aid)
+        if body.scope=="hospital": audit(c,actor,"secretary_scope_hospital","account:"+aid)   # the explicit hospital-wide choice
+        assign_doctors(c,actor,tenant,aid,ids)
+        return staff_account_view(own_staff_account(c,tenant,aid),c)
+@app.put("/admin/accounts/{aid}/scope")
+def set_secretary_scope(body:ScopeIn,aid:str=AccountId,id=Depends(identity)):
+    """ADR-0004 D4a: change an appointments account between `doctors` and `hospital`, explicitly and audited. To
+    `hospital`: its named doctors and clinics are removed (each removal audited), so it sees today's desk fields only.
+    To `doctors`: the named doctors are assigned. The same scope again changes nothing."""
+    actor,tenant=real_admin(id); init()
+    with tx() as c:
+        r=own_staff_account(c,tenant,aid,role="secretary")
+        ids=check_scope(c,tenant,body.scope,body.doctor_ids)
+        if r["scope"]!=body.scope:
+            c.execute("UPDATE accounts SET scope=? WHERE id=?",(body.scope,aid))
+            audit(c,actor,"secretary_scope_"+body.scope,"account:"+aid)
+            if body.scope=="hospital":
+                for (pid,) in c.execute("SELECT physician_id FROM secretary_doctors WHERE secretary_id=? AND hospital_id=? ORDER BY physician_id",(aid,tenant)).fetchall():
+                    c.execute("DELETE FROM secretary_doctors WHERE secretary_id=? AND physician_id=?",(aid,pid)); audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
+                for (cid,) in c.execute("SELECT clinic_id FROM secretary_clinics WHERE secretary_id=? AND hospital_id=? ORDER BY clinic_id",(aid,tenant)).fetchall():
+                    c.execute("DELETE FROM secretary_clinics WHERE secretary_id=? AND clinic_id=?",(aid,cid)); audit(c,actor,"secretary_clinic_unassigned",f"account:{aid}:{cid}")
+            assign_doctors(c,actor,tenant,aid,ids)
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 @app.post("/admin/accounts/{aid}/disable")
 def disable_staff_account(aid:str=AccountId,id=Depends(identity)):
@@ -1606,14 +1735,18 @@ def reset_staff_password(body:TempPasswordIn,aid:str=AccountId,id=Depends(identi
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 
 # §14: the hospital admin assigns its own secretaries to its own roster's doctors. Both directions are audited.
+# ADR-0004 D4a: only a `doctors` account takes doctors or clinics. A hospital-wide desk already covers all of them, and
+# naming a doctor is how an account gets that doctor's patients' numbers, so it is refused there: an admin cannot make a
+# hospital-scope desk contact-visible (409); changing the scope is its own audited action (PUT .../scope).
+HOSPITAL_DESK_NAMES_NONE="A hospital-wide desk covers every doctor and clinic and never sees contact numbers; change its scope to doctors first"
 @app.post("/admin/secretaries/{aid}/doctors/{pid}")
 def assign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
     actor,tenant=real_admin(id); init()
     with tx() as c:
-        own_staff_account(c,tenant,aid,role="secretary")
+        r=own_staff_account(c,tenant,aid,role="secretary")
         if not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone(): fail(404,"Doctor not found")
-        if c.execute("INSERT OR IGNORE INTO secretary_doctors VALUES(?,?,?,?,?)",(aid,tenant,pid,time.time(),actor)).rowcount:
-            audit(c,actor,"secretary_assigned",f"account:{aid}:{pid}")
+        if r["scope"]!="doctors": fail(409,HOSPITAL_DESK_NAMES_NONE)
+        assign_doctors(c,actor,tenant,aid,[pid])
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 @app.delete("/admin/secretaries/{aid}/doctors/{pid}")
 def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
@@ -1622,6 +1755,26 @@ def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
         own_staff_account(c,tenant,aid,role="secretary")
         if c.execute("DELETE FROM secretary_doctors WHERE secretary_id=? AND hospital_id=? AND physician_id=?",(aid,tenant,pid)).rowcount:
             audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
+        return staff_account_view(own_staff_account(c,tenant,aid),c)
+# ADR-0004 D4b: a doctor's secretary runs the OPD desk only for the clinics the admin assigns to it, like its doctors.
+@app.post("/admin/secretaries/{aid}/clinics/{cid}")
+def assign_secretary_clinic(aid:str=AccountId,cid:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    actor,tenant=real_admin(id); init()
+    with tx() as c:
+        r=own_staff_account(c,tenant,aid,role="secretary")
+        if not c.execute("SELECT 1 FROM opd_clinics WHERE id=? AND hospital_id=? AND archived IS NULL",(cid,tenant)).fetchone():
+            fail(404,"Clinic not found")   # another hospital's, or removed (§22.4, DA-297)
+        if r["scope"]!="doctors": fail(409,HOSPITAL_DESK_NAMES_NONE)
+        if c.execute("INSERT OR IGNORE INTO secretary_clinics VALUES(?,?,?,?,?)",(aid,tenant,cid,time.time(),actor)).rowcount:
+            audit(c,actor,"secretary_clinic_assigned",f"account:{aid}:{cid}")
+        return staff_account_view(own_staff_account(c,tenant,aid),c)
+@app.delete("/admin/secretaries/{aid}/clinics/{cid}")
+def unassign_secretary_clinic(aid:str=AccountId,cid:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    actor,tenant=real_admin(id); init()
+    with tx() as c:
+        own_staff_account(c,tenant,aid,role="secretary")
+        if c.execute("DELETE FROM secretary_clinics WHERE secretary_id=? AND hospital_id=? AND clinic_id=?",(aid,tenant,cid)).rowcount:
+            audit(c,actor,"secretary_clinic_unassigned",f"account:{aid}:{cid}")
         return staff_account_view(own_staff_account(c,tenant,aid),c)
 
 # ---- §18 Reports and the staff audit view (G11; B10, DA-124, DA-142) ----
@@ -1766,14 +1919,17 @@ NAME_VIEW_ACTIONS={"view_patient_names":"Booking list with patient names (desk)"
 ACCOUNT_ACTIONS={"signin":"Signed in","password_changed":"Changed own password","staff_account_created":"Staff account created",
                  "secretary_account_created":"Secretary account created","doctor_account_created":"Doctor account created","staff_account_disabled":"Account disabled",
                  "staff_account_enabled":"Account enabled","staff_password_reset":"Password reset by admin",
-                 "secretary_assigned":"Secretary assigned to a doctor","secretary_unassigned":"Secretary removed from a doctor"}
+                 "secretary_assigned":"Secretary assigned to a doctor","secretary_unassigned":"Secretary removed from a doctor",
+                 "secretary_clinic_assigned":"Secretary assigned to an OPD clinic","secretary_clinic_unassigned":"Secretary removed from an OPD clinic",
+                 "secretary_scope_hospital":"Made a hospital-wide appointments desk (no contact numbers)",
+                 "secretary_scope_doctors":"Made a doctor's secretary (named doctors only)"}
 AUDIT_VIEW_MAX=500
 @app.get("/admin/audit")
 def admin_audit(start:str|None=ReportDay("from"),end:str|None=ReportDay("to"),id=Depends(identity)):
     actor,tenant=real_admin(id); first,last=report_range(start,end); init()
     lo,hi=range_bounds(first,last)
     with tx() as c:
-        people={r["id"]:r for r in c.execute("SELECT id,role,name FROM accounts WHERE tenant=? AND role IN ('staff','secretary','doctor','admin')",(tenant,))}
+        people={r["id"]:r for r in c.execute("SELECT id,role,name FROM accounts WHERE tenant=? AND role IN ('secretary','doctor','admin')",(tenant,))}
         ids=list(people); marks=",".join("?"*len(ids)) or "NULL"
         views=[{"staff_name":people[r["actor"]]["name"],"role":people[r["actor"]]["role"],"what":NAME_VIEW_ACTIONS[r["action"]],
                 "views":r["n"],"last_at":iso_utc(r["last"])}
@@ -1787,7 +1943,8 @@ def admin_audit(start:str|None=ReportDay("from"),end:str|None=ReportDay("to"),id
             if parts[0]=="account" and len(parts)>=2 and parts[1] in people and r["action"]!="password_changed":
                 target=people[parts[1]]["name"]   # a staff account of this hospital; a patient account never matches
                 if len(parts)==3:
-                    doc=c.execute("SELECT name FROM physicians WHERE id=?",(parts[2],)).fetchone()
+                    doc=c.execute("SELECT name FROM physicians WHERE id=? UNION ALL SELECT name FROM opd_clinics WHERE id=? AND hospital_id=?",
+                                  (parts[2],parts[2],tenant)).fetchone()   # a doctor, or (D4b) an OPD clinic
                     if doc: target+=" → "+doc["name"]
             out.append({"at":iso_utc(r["ts"]),"staff_name":people[r["actor"]]["name"],"role":people[r["actor"]]["role"],
                         "what":ACCOUNT_ACTIONS[r["action"]],"target":target})
@@ -1864,12 +2021,13 @@ TEMPLATE_VIEW="""SELECT t.*,p.name,a.specialty,a.active FROM schedule_templates 
    JOIN affiliations a ON a.hospital_id=t.hospital_id AND a.physician_id=t.physician_id WHERE t.hospital_id=?"""
 @app.get("/staff/templates")
 def list_templates(id=Depends(identity)):
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     with tx() as c:
-        return [template_view(r) for r in c.execute(TEMPLATE_VIEW+" ORDER BY p.name,t.physician_id",(tenant,)).fetchall()]
+        only,args=desk_doctor_sql(c,actor,tenant,"t.physician_id")   # ADR-0004 D4: the account's doctors only
+        return [template_view(r) for r in c.execute(TEMPLATE_VIEW+only+" ORDER BY p.name,t.physician_id",(tenant,)+args).fetchall()]
 @app.put("/staff/templates/{physician_id}")
 def put_template(body:TemplateIn,response:Response,physician_id:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     if len(set(body.weekdays))!=len(body.weekdays) or not all(1<=d<=7 for d in body.weekdays): fail(422,"weekdays must be distinct numbers 1 (Monday) to 7 (Sunday)")
     if minutes(body.end)<=minutes(body.start): fail(422,"End must be after start on the same day; a clinic session cannot run past midnight")
     n=slots_per_day(body.start,body.end,body.slot_minutes)
@@ -1878,6 +2036,7 @@ def put_template(body:TemplateIn,response:Response,physician_id:str=PathParam(mi
     init()
     with booking_operation() as c:
         roster_doctor(c,tenant,physician_id)
+        if not desk_doctor(c,actor,tenant,physician_id): fail(404,"Doctor not found")   # ADR-0004 D4
         new=c.execute("SELECT 1 FROM schedule_templates WHERE hospital_id=? AND physician_id=?",(tenant,physician_id)).fetchone() is None
         c.execute("INSERT OR REPLACE INTO schedule_templates(hospital_id,physician_id,weekdays,start_time,end_time,slot_minutes,fee,updated,updated_by) "
                   "VALUES(?,?,?,?,?,?,?,?,?)",(tenant,physician_id,",".join(map(str,sorted(body.weekdays))),body.start,body.end,
@@ -1889,7 +2048,10 @@ def generated_id(tenant,pid,start):
     t=datetime.fromtimestamp(start,MANILA)
     return f"g-{t.strftime('%Y%m%d-%H%M')}-{hashlib.sha256(f'{tenant}|{pid}'.encode()).hexdigest()[:10]}"
 def generate_times(c,tenant,actor,frm,to,pid,dry):
-    rows=c.execute(TEMPLATE_VIEW+(" AND t.physician_id=?" if pid else "")+" ORDER BY p.name,t.physician_id",(tenant,pid) if pid else (tenant,)).fetchall()
+    if pid and c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone() and not desk_doctor(c,actor,tenant,pid):
+        fail(404,"Doctor not found")   # ADR-0004 D4: outside the account's scope
+    only,args=desk_doctor_sql(c,actor,tenant,"t.physician_id")
+    rows=c.execute(TEMPLATE_VIEW+(" AND t.physician_id=?" if pid else "")+only+" ORDER BY p.name,t.physician_id",((tenant,pid) if pid else (tenant,))+args).fetchall()
     if pid and not rows: fail(404,"No weekly template for this doctor")
     now=time.time(); skipped=dict.fromkeys(("existing","overlap","past","cancelled_day","inactive_doctor"),0)
     created=[]; doctors=[]
@@ -1928,7 +2090,7 @@ def generate_times(c,tenant,actor,frm,to,pid,dry):
     return {"from":frm.isoformat(),"to":to.isoformat(),"dry_run":dry,"created":len(created),"skipped":skipped,"doctors":doctors,"slot_ids":created}
 @app.post("/staff/templates/generate")
 def generate(body:GenerateIn,id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     frm,to=parse_day(body.from_),parse_day(body.to); today=manila_today()
     if frm<today: fail(422,"from must be today or later (Manila)")
     if to<frm: fail(422,"to must not be before from")
@@ -1961,9 +2123,9 @@ def preview_operation():
         c.execute("ROLLBACK"); c.close()
 @app.delete("/staff/slots/{slot_id}")
 def withdraw_slot(slot_id:str=SlotId,id=Depends(identity)):
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     with suppressing(("slot",tenant,slot_id)),booking_operation() as c:
-        s=own_slot(c,slot_id,tenant)
+        s=own_slot(c,slot_id,tenant,actor)
         if not s: fail(404,"Slot not found")
         if slot_taken(c,slot_id): fail(409,"This time has a booking; cancel the booking first")
         if s["withdrawn"] is None:
@@ -1977,7 +2139,7 @@ def cancel_message(c,b,reason):
             f"({CANCEL_REASONS[reason]}). Please book another time.")
 @app.post("/staff/doctors/{physician_id}/cancel-day")
 def cancel_day(body:CancelDayIn,physician_id:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     day=parse_day(body.date); today=manila_today()
     if day<today: fail(422,"date must be today or later (Manila)")
     if day>today+timedelta(days=CANCEL_MAX_DAYS): fail(422,f"date must be at most {CANCEL_MAX_DAYS} days ahead")
@@ -1987,6 +2149,7 @@ def cancel_day(body:CancelDayIn,physician_id:str=PathParam(min_length=1,max_leng
 def cancel_day_tx(body,tenant,actor,physician_id,day):
     with (preview_operation() if body.dry_run else booking_operation()) as c:
         if not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,physician_id)).fetchone(): fail(404,"Doctor not found")
+        if not desk_doctor(c,actor,tenant,physician_id): fail(404,"Doctor not found")   # ADR-0004 D4: outside the scope
         prior=c.execute("SELECT reason_code FROM cancelled_days WHERE hospital_id=? AND physician_id=? AND day=?",(tenant,physician_id,day.isoformat())).fetchone()
         reason=prior["reason_code"] if prior else body.reason_code
         lo,hi=day_bounds(day)
@@ -2022,14 +2185,16 @@ class VerifyWeekIn(BaseModel):
 def verify_week(body:VerifyWeekIn,id=Depends(identity)):
     """§9.9 (G9): one staff action confirms every unbooked, unwithdrawn time of their own hospital in the next 7 days
     (optionally one doctor) as correct now. Audited once, with the count; nothing about patients is read or returned."""
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     with (preview_operation() if body.dry_run else booking_operation()) as c:
         now=time.time()
         if body.physician_id and not c.execute("SELECT 1 FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,body.physician_id)).fetchone():
             fail(404,"Doctor not found")
+        if body.physician_id and not desk_doctor(c,actor,tenant,body.physician_id): fail(404,"Doctor not found")   # ADR-0004 D4
+        only,args=desk_doctor_sql(c,actor,tenant,"s.physician_id")
         q=("SELECT s.* FROM slots s WHERE s.hospital_id=? AND s.withdrawn IS NULL AND s.starts_at IS NOT NULL AND "+upcoming_sql("s.starts_at")+
-           " AND s.starts_at<=?"+(" AND s.physician_id=?" if body.physician_id else "")+" ORDER BY s.starts_at,s.id")
-        rows=[r for r in c.execute(q,(tenant,now,now+VERIFY_WEEK)+((body.physician_id,) if body.physician_id else ())).fetchall() if not slot_taken(c,r["id"])]
+           " AND s.starts_at<=?"+(" AND s.physician_id=?" if body.physician_id else "")+only+" ORDER BY s.starts_at,s.id")
+        rows=[r for r in c.execute(q,(tenant,now,now+VERIFY_WEEK)+((body.physician_id,) if body.physician_id else ())+args).fetchall() if not slot_taken(c,r["id"])]
         if not body.dry_run and rows:
             stale_first={}
             for r in rows:
@@ -2329,10 +2494,12 @@ def migrate_hospital_onboarding(c):
 def hospital_slug(name):
     """§20: the hospital id is a slug of its name, cut to 40 characters (never ending in a dash)."""
     return re.sub(r"[^a-z0-9]+","-",(name or "").lower()).strip("-")[:40].strip("-")
-def can_sign_in_staff(c,tenant):
-    """At least one enabled scheduling-staff account that can actually sign in: its own password, or a seeded demo
-    persona while personas are on (§2.2)."""
-    for r in c.execute("SELECT id,login,password_hash,created_by FROM accounts WHERE role='staff' AND tenant=? AND disabled=0",(tenant,)):
+def can_sign_in_desk(c,tenant):
+    """At least one enabled appointments account that can run the schedule and can actually sign in: its own password,
+    or a seeded demo persona while personas are on (§2.2). ADR-0004 D4: a hospital-wide desk, or a doctor's secretary
+    with at least one doctor (one with none can do nothing)."""
+    for r in c.execute("SELECT id,login,password_hash,created_by FROM accounts a WHERE role='secretary' AND tenant=? AND disabled=0 AND "
+                       "(scope='hospital' OR EXISTS(SELECT 1 FROM secretary_doctors d WHERE d.secretary_id=a.id AND d.hospital_id=a.tenant))",(tenant,)):
         if r["login"] and r["password_hash"]: return True
         if r["created_by"]=="seed" and demo_personas_on(): return True
     return False
@@ -2356,18 +2523,18 @@ def setup_checklist(c,tenant):
         item("doctor","At least one active doctor on the roster",doctors>0,True,"roster-section","admin",
              "Add a doctor under Doctor roster. Until then, patients cannot find your hospital."),
         item("times","Appointment times published",times>0,True,"schedule-section","staff",
-             "Scheduling staff publish times on their Schedule screen."),
+             "The appointments desk or a doctor's secretary publishes times on the Schedule screen."),
         item("booking_mode","How bookings are confirmed: chosen and saved",h["mode_confirmed"] is not None,True,"booking-settings","admin",
              "Choose automatic or requests under How bookings are confirmed, then save."),
-        item("staff","At least one scheduling staff account",can_sign_in_staff(c,tenant),True,"accounts-section","admin",
-             "Create a scheduling staff account under Staff accounts."),
+        item("staff","At least one appointments account",can_sign_in_desk(c,tenant),True,"accounts-section","admin",
+             "Create an appointments account under Staff accounts: a hospital-wide desk, or a doctor's secretary for named doctors."),
         item("doctor_accounts","Doctor accounts (optional: doctors see their own patients)",doctor_logins>0,False,"accounts-section","admin",
              "Create a doctor account under Staff accounts and choose the doctor from your roster. The desk works without one."),
         item("opd_clinic","OPD clinic set up"+("" if gov else " (optional for private hospitals)"),clinics,gov,"clinics-section","admin",
-             "Add your first OPD clinic on the OPD clinics screen. Scheduling staff then run its daily numbers, and can change its settings, on their OPD desk screen."),
+             "Add your first OPD clinic on the OPD clinics screen. The appointments desk then runs its daily numbers, and can change its settings, on the OPD desk screen."),
         item("requirements","What patients must bring: written and dated"+("" if gov or clinics else " (only if you run an OPD clinic)"),dated,
              gov or bool(clinics),"queue-section","staff",
-             f"Write it when you add the clinic, or scheduling staff keep it on the OPD desk screen. A list older than {REQUIREMENTS_STALE_DAYS} days counts as not done."),
+             f"Write it when you add the clinic, or the appointments desk keeps it on the OPD desk screen. A list older than {REQUIREMENTS_STALE_DAYS} days counts as not done."),
     ]
     return {"hospital_id":h["id"],"hospital":h["name"],"kind":h["kind"],"ready":all(i["done"] for i in items if i["required"]),"items":items}
 @app.get("/admin/setup")
@@ -2556,17 +2723,17 @@ def cancel_ticket(tid:str=TicketId,id=Depends(identity)):
         if t["state"]!="waiting": fail(409,"Ticket is "+t["state"])
         c.execute("UPDATE queue_tickets SET state='cancelled',updated=? WHERE id=?",(time.time(),tid)); audit(c,actor,"ticket_cancel",tid)
         return ticket_view(c,own_ticket(c,actor,tid))
-def staff_clinic(c,tenant,clinic_id):
-    cl=c.execute("SELECT * FROM opd_clinics WHERE id=? AND hospital_id=?",(clinic_id,tenant)).fetchone()
-    if not cl: fail(404,"Clinic not found")   # another hospital's clinic reads as missing (A11)
-    return cl
 @app.put("/staff/queue/clinics/{clinic_id}")
 def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends(identity)):
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     name,days=check_clinic(body)
     with booking_operation() as c:
         ex=c.execute("SELECT hospital_id FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
         if ex and ex["hospital_id"]!=tenant: fail(404,"Clinic not found")
+        # ADR-0004 D4b: a doctor's secretary edits only its assigned clinics and adds none (adding is the admin's or the
+        # hospital-wide desk's); outside the scope a clinic reads as missing.
+        if ex: desk_clinic(c,actor,tenant,clinic_id)
+        elif desk_scope(c,actor)!="hospital": fail(404,"Clinic not found")
         if ex:
             # §15 invariant A + max(R, W) <= C must keep holding for days with numbers already issued (Codex, #106).
             # A cancelled day (§15.2) issues no more numbers and has none live, so it no longer constrains the settings.
@@ -2599,9 +2766,9 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
         return clinic_view(c,get_clinic(c,clinic_id),manila_today())
 @app.get("/staff/queue")
 def staff_queue(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Query(None,max_length=10),id=Depends(identity)):
-    actor,tenant=staff_only(id); init(); day=parse_day(date) if date else manila_today()
+    actor,tenant=desk_only(id); init(); day=parse_day(date) if date else manila_today()
     with tx() as c:
-        cl=staff_clinic(c,tenant,clinic_id); a,w=queue_counts(c,cl["id"],day.isoformat())
+        cl=desk_clinic(c,actor,tenant,clinic_id); a,w=queue_counts(c,cl["id"],day.isoformat())
         rows=c.execute("SELECT * FROM queue_tickets WHERE clinic_id=? AND day=? ORDER BY ticket_no",(cl["id"],day.isoformat())).fetchall()
         return {"clinic":clinic_view(c,cl,day),"now_serving":now_serving(c,cl["id"],day.isoformat()),
                 "app_issued":a,"walk_in_issued":w,"app_room":max(0,app_room(cl,a,w)),"walk_in_room":max(0,walk_in_room(cl,a,w)),
@@ -2609,23 +2776,25 @@ def staff_queue(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Qu
 @app.post("/staff/queue/walk_in",status_code=201)
 def walk_in(body:TicketIn,response:Response,id=Depends(identity)):
     """§15: a number for someone without a phone. No identity is stored; the number is written down or printed."""
-    actor,tenant=staff_only(id); init(); day=parse_day(body.date)
+    actor,tenant=desk_only(id); init(); day=parse_day(body.date)
     with booking_operation() as c:
+        cl=desk_clinic(c,actor,tenant,body.clinic_id)   # ADR-0004 D4b: in scope, before a replay is answered
         old=c.execute("SELECT * FROM queue_tickets WHERE issued_by=? AND idem=?",(actor,body.idempotency_key)).fetchone()
         if old:
             if old["clinic_id"]!=body.clinic_id or old["day"]!=day.isoformat(): fail(409,"Idempotency key reused with a different request")
             response.status_code=200; return staff_ticket_view(old)
-        cl=staff_clinic(c,tenant,body.clinic_id); check_day_for_numbers(c,cl,day)
+        check_day_for_numbers(c,cl,day)
         a,w=queue_counts(c,cl["id"],day.isoformat())
         if walk_in_room(cl,a,w)<=0: fail(409,"Today is full")
         return staff_ticket_view(issue_ticket(c,cl,day.isoformat(),"walk_in",None,actor,body.idempotency_key))
 NEXT_STATE={"call":({"waiting"},"called"),"done":({"called"},"done"),"no_show":({"called"},"no_show"),"cancel":({"waiting"},"cancelled")}
 @app.post("/staff/queue/tickets/{tid}/{action}")
 def staff_ticket_action(tid:str=TicketId,action:str=PathParam(pattern="^(call|done|no_show|cancel)$"),id=Depends(identity)):
-    actor,tenant=staff_only(id); init()
+    actor,tenant=desk_only(id); init()
     with booking_operation() as c:
         t=c.execute("SELECT t.* FROM queue_tickets t JOIN opd_clinics k ON k.id=t.clinic_id WHERE t.id=? AND k.hospital_id=?",(tid,tenant)).fetchone()
-        if not t: fail(404,"Ticket not found")
+        # ADR-0004 D4b: a number at a clinic outside the account's scope reads as missing too.
+        if not t or not desk_clinic_ok(c,actor,tenant,t["clinic_id"]): fail(404,"Ticket not found")
         allowed,new=NEXT_STATE[action]
         if t["state"]==new: return staff_ticket_view(t)
         if t["state"] not in allowed: fail(409,"Ticket is "+t["state"])
@@ -2633,9 +2802,9 @@ def staff_ticket_action(tid:str=TicketId,action:str=PathParam(pattern="^(call|do
         return staff_ticket_view(c.execute("SELECT * FROM queue_tickets WHERE id=?",(tid,)).fetchone())
 @app.post("/staff/queue/clinics/{clinic_id}/close")
 def close_day(clinic_id:str=ClinicId,date:str|None=Query(None,max_length=10),id=Depends(identity)):
-    actor,tenant=staff_only(id); init(); day=parse_day(date) if date else manila_today()
+    actor,tenant=desk_only(id); init(); day=parse_day(date) if date else manila_today()
     with booking_operation() as c:
-        cl=staff_clinic(c,tenant,clinic_id)
+        cl=desk_clinic(c,actor,tenant,clinic_id)
         if c.execute("INSERT OR IGNORE INTO queue_closed VALUES(?,?,?,?)",(cl["id"],day.isoformat(),actor,time.time())).rowcount:
             audit(c,actor,"clinic_close",cl["id"]+":"+day.isoformat())
         return clinic_view(c,cl,day)
@@ -2675,13 +2844,13 @@ def queue_cancel_message(c,cl,t,reason):
             f"will not be called ({CANCEL_REASONS[reason]}). Do not travel for this number.")
 @app.post("/staff/queue/clinics/{clinic_id}/cancel-day")
 def cancel_clinic_day(body:CancelDayIn,clinic_id:str=ClinicId,id=Depends(identity)):
-    actor,tenant=staff_only(id)
+    actor,tenant=desk_only(id)
     day=parse_day(body.date); today=manila_today()
     if day<today: fail(422,"date must be today or later (Manila)")
     if day>today+timedelta(days=CANCEL_MAX_DAYS): fail(422,f"date must be at most {CANCEL_MAX_DAYS} days ahead")
     init(); d=day.isoformat()
     with (preview_operation() if body.dry_run else booking_operation()) as c:
-        cl=staff_clinic(c,tenant,clinic_id)   # another hospital's clinic reads as missing (A11)
+        cl=desk_clinic(c,actor,tenant,clinic_id)   # another hospital's clinic reads as missing (A11)
         prior=c.execute("SELECT reason_code FROM queue_cancelled_days WHERE clinic_id=? AND day=?",(cl["id"],d)).fetchone()
         reason=prior["reason_code"] if prior else body.reason_code
         live=c.execute("SELECT * FROM queue_tickets WHERE clinic_id=? AND day=? AND state IN ('waiting','called') ORDER BY ticket_no",(cl["id"],d)).fetchall()

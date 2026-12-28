@@ -75,7 +75,7 @@
 </div></div></div>
 </section>
 <p class="preview" id="demo-banner"><strong>MVP preview</strong> with sample hospitals and doctors: no real bookings or payments, and nothing leaves your browser. For urgent medical needs, seek emergency care. <span id="demo-status" role="status">Loading…</span> <button id="demo-reset" type="button" class="ghost" data-no-boot>Reset demo data</button></p>
-<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="desk-north">North appointments desk</option><option value="desk-central">Central appointments desk</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
 <details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
 <form id="acct-form" class="acct-form" novalidate><h4>Your account</h4><p id="acct-note">Your mobile number (patients) or the username your hospital gave you (staff).</p><label>Mobile number or username<input id="acct-login" autocomplete="username" maxlength="60" autocapitalize="none" spellcheck="false"></label><label>Password<input id="acct-password" type="password" autocomplete="current-password" maxlength="200"></label><button id="acct-signin" type="submit">Sign in with account</button></form>
@@ -136,7 +136,7 @@ let expiryCheck=new Set();         // holds whose countdown ended: the next rend
 // doctor's secretary) keep the listing inside the hospital portal at .../portal/. The server enforces every role
 // either way; this decides which door the page shows. Signed in, the door follows the role; signed out, the address.
 let surface=surfaceOf(loc&&loc.pathname);
-const surfaceFor=role=>role==='staff'||role==='secretary'||role==='doctor'||role==='admin'?'portal':'patient';
+const surfaceFor=role=>role==='desk'||role==='secretary'||role==='doctor'||role==='admin'?'portal':'patient';
 function surfaceUrl(s){return urlFor(loc.pathname,s)}
 function setSurface(s,push){
   if(s!==surface&&push&&loc&&typeof history!=='undefined'&&history.pushState){
@@ -147,7 +147,7 @@ function setSurface(s,push){
   $('persona-l').textContent=portal?'Hospital account':'Sign in as';
   $('tagline').textContent=portal?'Hospital portal: your doctors, profiles and appointment times':'Find participating hospitals, doctors and open appointment times';
   $('home-open').textContent=portal?'Portal home':'About TrenovaHealth';
-  if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'staff-north':'patient-a';
+  if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'desk-north':'patient-a';
 }
 // §19 (G10): the doctor's portal wording.
 const DOCTOR_SUB='Your own bookings at your hospital, soonest first. You see the patient\'s name and number on requested and confirmed visits; each view is logged. Your desk confirms and cancels.';
@@ -178,14 +178,14 @@ function showWho(){
   $('home').hidden=!(front&&surface==='patient');$('portal-home').hidden=!(front&&surface==='portal');$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
   const r=session?session.role:null;
-  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'||r==='secretary'?'Bookings':r==='doctor'?'Your patients':'My bookings';
-  $('book-h').textContent=r==='staff'?'Bookings to confirm':r==='secretary'?'Your doctors\' bookings':r==='doctor'?'Your patients':'Bookings';
-  $('book-sub').textContent=r==='staff'?STAFF_SUB:r==='secretary'?SECRETARY_SUB
+  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='desk'||r==='secretary'?'Bookings':r==='doctor'?'Your patients':'My bookings';
+  $('book-h').textContent=r==='desk'?'Bookings to confirm':r==='secretary'?'Your doctors\' bookings':r==='doctor'?'Your patients':'Bookings';
+  $('book-sub').textContent=r==='desk'?STAFF_SUB:r==='secretary'?SECRETARY_SUB
     :r==='doctor'?DOCTOR_SUB:'Your holds and appointments, soonest first.';
   accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
-  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
+  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+(session.scope?'secretary':session.role)+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
 // The account forms: sign in, create a patient account (patient door, when open) and change a password.
@@ -708,7 +708,7 @@ async function loadQueue(ctx,quiet=false){
       const days=[manilaDay(),manilaDay(1)];
       const lists=await Promise.all(hosps.flatMap(h=>days.map(d=>req(ctx,'/hospitals/'+encodeURIComponent(h.id)+'/clinics?date='+d).then(cs=>cs.map(c=>({...c,hospital:h.name}))))));
       if(latest()&&changed([mine,lists]))renderQueuePatient(ctx,mine,lists.flat());
-    }else if(r==='staff'){
+    }else if(r==='desk'){
       $('queue-sub').textContent='Your hospital\'s OPD desk: numbers, walk-ins and "now serving".';
       queueNotice('You see numbers and references only, never who holds a number. Check a patient in by the reference they show. Walk-in numbers store no name: write the number down for the patient.');
       const clinics=await req(ctx,'/hospitals/'+ctx.tenant+'/clinics');
@@ -945,27 +945,28 @@ function renderStaffAccounts(ctx,rows,doctors=[]){
   const f=$('staff-add');f.replaceChildren();
   const name=input('text','',{maxlength:'80',autocomplete:'off'}),login=input('text','',{maxlength:'40',autocomplete:'off',autocapitalize:'none',spellcheck:'false'}),
     pw=input('password','',{maxlength:'200',autocomplete:'new-password'}),
-    kind=select([['staff','Scheduling staff'],['secretary','Doctor\'s secretary'],['doctor','Doctor']]),
+    kind=select([['desk','Appointments desk (whole hospital)'],['secretary','Doctor\'s secretary'],['doctor','Doctor']]),
     // §19: a doctor account is one doctor on this roster. The choice is sent only for a doctor account.
     doc=select(doctors.length?doctors.map(d=>[d.id,d.name+' · '+d.specialty]):[['','No doctors on your roster yet']]);
   f.append(el('h3','Add a staff account'),
     el('p','Give the username and temporary password to the person yourself, not by message. They must choose their own password at first sign-in.'),
-    field('Full name',name),field('Account type',kind),el('p','Scheduling staff see all of this hospital\'s bookings. A doctor\'s secretary sees only the doctors you assign, with the patient\'s name and number. A doctor sees only their own patients.'),field('Username (letters, digits, . _ -)',login),field('Temporary password (10 or more characters)',pw),
-    field('Which doctor (for a doctor account)',doc),
+    field('Full name',name),field('Account type',kind),el('p','The appointments desk sees all of this hospital\'s bookings, with the patient\'s name on confirmed visits only and never their number. A doctor\'s secretary sees only the doctors you assign, with the patient\'s name and number. A doctor sees only their own patients.'),field('Username (letters, digits, . _ -)',login),field('Temporary password (10 or more characters)',pw),
+    field('Which doctor (for a doctor or a doctor\'s secretary)',doc),
     action(ctx,'Create account',async()=>{
       if(!name.value.trim()||!login.value.trim())throw Error('Enter the full name and a username.');
-      if(kind.value==='doctor'&&!doc.value)throw Error('Add the doctor to your roster first.');
-      const a=await req(ctx,'/admin/accounts','POST',{name:name.value,login:login.value,password:pw.value,role:kind.value,...(kind.value==='doctor'?{physician_id:doc.value}:{})});pw.value='';
-      return 'Created '+a.name+' ('+a.login+'). They must set their own password at first sign-in.'+(a.role==='secretary'?' Assign their doctors below.':a.role==='doctor'?' They will see only their own patients.':'')}));
+      if(kind.value!=='desk'&&!doc.value)throw Error('Add the doctor to your roster first.');
+      const type=kind.value==='doctor'?{role:'doctor',physician_id:doc.value}:kind.value==='secretary'?{role:'secretary',scope:'doctors',doctor_ids:[doc.value]}:{role:'secretary',scope:'hospital'};
+      const a=await req(ctx,'/admin/accounts','POST',{name:name.value,login:login.value,password:pw.value,...type});pw.value='';
+      return 'Created '+a.name+' ('+a.login+'). They must set their own password at first sign-in.'+(a.scope==='doctors'?' Assign more doctors below if needed.':a.role==='doctor'?' They will see only their own patients.':'')}));
   const list=$('staff-accounts');list.replaceChildren();
   if(!rows.length)list.append(el('p','No staff accounts yet.'));
   for(const a of rows){
     const row=el('article','');row.className='item staff-account'+(a.disabled?' inactive':'');
     const left=el('div','');
-    left.append(data(el('h3',a.name)),el('p',(a.role==='secretary'?'Doctor\'s secretary':a.role==='doctor'?'Doctor':'Scheduling staff')+' · Username: '+a.login),
+    left.append(data(el('h3',a.name)),el('p',(a.scope==='hospital'?'Appointments desk (whole hospital)':a.role==='secretary'?'Doctor\'s secretary':'Doctor')+' · Username: '+a.login),
       el('p',a.disabled?'Disabled · cannot sign in':a.must_change_password?'Active · has not set their own password yet':'Active'));
     const ops=el('div','');ops.className='ops';
-    if(a.role==='secretary')left.append(...secretaryDoctors(ctx,a,doctors));
+    if(a.role==='secretary'&&a.scope==='doctors')left.append(...secretaryDoctors(ctx,a,doctors));
     if(a.role==='doctor')left.append(el('p','Roster entry: '+(a.physician?a.physician.name:'not linked: this account sees no patients')));
     ops.append(a.disabled
       ?action(ctx,'Enable',async()=>{await req(ctx,'/admin/accounts/'+encodeURIComponent(a.id)+'/enable','POST');return a.name+' can sign in again.'},false,'Enable '+a.name)
@@ -1187,7 +1188,7 @@ async function refresh(successMessage=''){
   if($('profile').persona!==ctx.persona){++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null}
   $('profile').persona=ctx.persona;
   if(r!=='patient')saved=new Map();
-  $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r!=='patient'&&r!=='staff';$('schedule-section').hidden=r!=='staff';$('waitlist-section').hidden=r!=='patient';
+  $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r!=='patient'&&r!=='desk';$('schedule-section').hidden=r!=='desk';$('waitlist-section').hidden=r!=='patient';
   // A secretary manages bookings; only patients book.
   $('appointments-section').hidden=r==='admin'||r==='secretary'||r==='doctor';$('bookings-section').hidden=r==='admin';
   $('doctor-times-section').hidden=r!=='doctor';
@@ -1197,7 +1198,7 @@ async function refresh(successMessage=''){
   const mine=msgSeq;const settle=t=>{if(msgSeq===mine)message(t)};
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
-  if(r==='staff'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
+  if(r==='desk'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
   if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx),loadQueue(ctx));
   if(r==='doctor')sideLoads.push(loadDoctorTimes(ctx));
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
@@ -1256,7 +1257,7 @@ function tryAs(persona,specialty,target){
   signIn(persona);signinChain.then(()=>toApp(target));
 }
 $('try-patient').onclick=$('try-patient-2').onclick=()=>tryAs('patient-a',undefined,'workspace');
-$('try-staff').onclick=()=>tryAs('staff-north',undefined,'workspace');
+$('try-staff').onclick=()=>tryAs('desk-north',undefined,'workspace');
 $('try-admin').onclick=()=>tryAs('admin-north',undefined,'workspace');
 // Changing door with the other door's account signed in signs it out: a hospital account never browses the patient
 // site signed in, and a patient never reaches the portal signed in.
@@ -1308,8 +1309,8 @@ async function start(){
   if(seq!==signinSeq)return;
   // The visitor changed door while the session was being restored: a session for the other door is ended, never
   // restored, so its late reply cannot pull them back through the door they left (Codex, #95).
-  if(s.ok&&doorMoves!==moves&&surfaceFor(s.v.role)!==surface){focus=null;return signOut()}
-  if(s.ok){session=s.v;if(PERSONA_NAMES[s.v.persona])$('persona').value=s.v.persona;showWho();return refresh()}
+  if(s.ok&&doorMoves!==moves&&surfaceFor(asSession(s.v).role)!==surface){focus=null;return signOut()}
+  if(s.ok){session=asSession(s.v);if(PERSONA_NAMES[s.v.persona])$('persona').value=s.v.persona;showWho();return refresh()}
   if(authMode==='local'){message('');return}   // public demo: start on the front page
   signedOut('Sign in required. '+signInPrompt());$('msg').className='';
 }

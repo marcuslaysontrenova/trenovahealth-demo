@@ -70,7 +70,7 @@ if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(cur
 const LIVE=['held','requested','confirmed'];
 function bookingRow(ctx,item,slots){
   // §14: a doctor's secretary works the same desk actions as staff, for their assigned doctors only (the server decides).
-  const patient=ctx.role==='patient', staff=ctx.role==='staff'||ctx.role==='secretary', secretary=ctx.role==='secretary', doctor=ctx.role==='doctor';
+  const patient=ctx.role==='patient', staff=ctx.role==='desk'||ctx.role==='secretary', secretary=ctx.role==='secretary', doctor=ctx.role==='doctor';
   let row=el('article','');row.className='item booking '+item.state;
   let left=el('div','');
   // §9.8 (G9): a day the hospital cancelled says so, with the reason in words.

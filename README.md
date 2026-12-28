@@ -15,7 +15,7 @@ entirely in your browser: nothing you enter leaves it, and it resets when you re
 medical needs, seek emergency care.
 
 ## Release
-Built from the reviewed development commit `3e9a5a09325b98204c60f1c705f4291f9c8988ef` (private source repository), after its tests passed.
+Built from the reviewed development commit `e63d30d8a371468cb1548c9c67dbb7710627f7c1` (private source repository), after its tests passed.
 This repository holds only the built site; it is updated by hand for each reviewed release.
 
 ## Third-party software included
