@@ -1,321 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
-<style>
-:root{--bg:#f5f7fa;--surface:#fff;--surface-2:#f0f4f8;--ink:#0d1b2a;--muted:#4f5e70;--line:#e1e7ef;--brand:#0a5c66;--brand-2:#0e7c86;--brand-soft:#e6f3f4;--on-brand:#fff;--navy:#0b2540;--held:#8a4b00;--held-bg:#fff4e0;--ok:#0d6b43;--ok-bg:#e4f5ec;--end:#5b6472;--end-bg:#eef0f3;--err:#b42318;--info-bg:#eef4fb;--info-line:#c9dbf0;--shadow:0 1px 2px rgba(13,27,42,.05),0 4px 16px rgba(13,27,42,.06);--focus:#e0a400;--sos-bg:#b42318;--sos-ink:#fff;
-  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
-:root[data-theme=dark]{--sos-bg:#ffb4ab;--sos-ink:#410002;--bg:#0a111c;--surface:#111b2a;--surface-2:#16233a;--ink:#e8eef6;--muted:#a7b4c6;--line:#24344d;--brand:#5fd0c6;--brand-2:#7fdcd3;--brand-soft:#123236;--on-brand:#062221;--navy:#07101c;--held:#ffc46b;--held-bg:#3a2a0c;--ok:#6fe0a8;--ok-bg:#0f3324;--end:#b3bcc9;--end-bg:#1c2738;--err:#ff8a80;--info-bg:#13233a;--info-line:#2a4466;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}
-*{box-sizing:border-box}body{margin:0;background:var(--bg)}
-h1,h2,h3,h4{letter-spacing:-.01em;line-height:1.25}
-a{color:var(--brand)}
-[hidden]{display:none!important}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-/* App bar */
-header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
-header .bar{max-width:1160px;margin:auto;padding:12px 24px;display:flex;align-items:center;gap:16px}
-.brand{display:flex;align-items:center;gap:10px;margin-right:auto;min-width:0}
-.brand svg{width:34px;height:34px;flex:none}
-header h1{margin:0;font-size:19px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
-header .tagline{margin:0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nav{display:flex;align-items:center;gap:4px}
-header .bar{position:relative}
-/* Emergency panel (Phase 0, SERVICE_PROTOCOLS.md §3.1): static, no data, works before sign-in and before the runtime loads */
-.sos>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--sos-bg);color:var(--sos-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;min-height:40px;white-space:nowrap}
-.sos>summary::-webkit-details-marker{display:none}
-.sos>summary svg{width:16px;height:16px}
-.sos-panel{position:absolute;right:24px;top:calc(100% + 6px);width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 32px rgba(13,27,42,.18);padding:16px;z-index:30}
-.sos-panel h2{margin:0 0 4px;font-size:17px}
-.sos-panel .call{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;padding:12px 14px;border-radius:10px;background:var(--sos-bg);color:var(--sos-ink);text-decoration:none;font-weight:700;font-size:15px}
-.sos-panel .call b{font-size:22px;margin-right:8px}
-.sos-panel .sub{margin:4px 2px 0;font-size:13px;color:var(--muted)}
-.sos-panel .note{margin:12px 0 0;font-size:13px;line-height:1.45}
-.sos-panel .src{margin:8px 0 0;font-size:12px;color:var(--muted)}
-button.navlink,button.ghost{background:transparent;color:var(--muted);border:0;font-weight:600;padding:8px 12px;border-radius:8px}
-button.navlink:hover,button.ghost:hover{background:var(--surface-2);color:var(--ink)}
-button.icon{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px;border-radius:10px;line-height:0}
-button.icon svg{width:18px;height:18px}
-main{padding:24px 24px 40px}
-main>*:not(#home):not(#portal-home){max-width:1112px;margin-left:auto;margin-right:auto}
-/* DA-214: a jump to a section stops below the sticky header. The script keeps --header-h equal to the header's real height
-   (it wraps to two rows on a phone, about 97 px); 76 px is only the fallback. */
-section,#home,#persona,#workspace>section{scroll-margin-top:calc(var(--header-h,76px) + 8px)}
-/* Controls */
-input,select,button,textarea{font:inherit}
-input,select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);min-height:42px}
-input::placeholder{color:#6b7787}
-input,select{max-width:100%}
-.ops>*,.ops label,.item>div{min-width:0;max-width:100%}
-.item>div:first-child{flex:1}
-label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
-button{padding:10px 16px;border:1px solid var(--brand);border-radius:10px;background:var(--brand);color:var(--on-brand);font-weight:650;cursor:pointer;min-height:42px;transition:background .15s,box-shadow .15s,transform .05s}
-button:hover{background:var(--brand-2);border-color:var(--brand-2)}
-button:active{transform:translateY(1px)}
-button.secondary{background:var(--surface);color:var(--brand);border-color:var(--line)}
-button.secondary:hover{border-color:var(--brand);background:var(--brand-soft)}
-button:disabled,button:disabled:hover{background:var(--end-bg);color:#5b6472;border-color:var(--line);cursor:not-allowed}
-:root[data-theme=dark] button:disabled{color:#b3bcc9}
-button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,#msg:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.toolbar,.form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
-.form{margin:12px 0}
-.form h3{flex-basis:100%;margin:0 0 2px;font-size:16px}
-.form>p{flex-basis:100%;margin:0;color:var(--muted);font-size:13.5px}
-/* Notices: calm, not alarming */
-.notice{display:flex;gap:10px;align-items:flex-start;background:var(--info-bg);border:1px solid var(--info-line);color:var(--ink);padding:12px 14px;border-radius:12px;font-size:14px;margin:12px 0}
-.notice::before{content:"i";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--brand);color:var(--on-brand);font:700 12px/1 Georgia,serif;margin-top:1px}
-/* Account strip */
-.account{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
-.account .toolbar{padding:10px 12px;box-shadow:none;align-items:center}
-#persona{max-width:100%}   /* a long persona label must not widen the page at 375 px */
-.account .toolbar label{flex-direction:row;align-items:center;gap:8px}
-/* §2.8 accounts (G5b) */
-.acct-panel{flex-basis:100%;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px 14px}
-.acct-panel>summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}
-.acct-forms{display:flex;flex-wrap:wrap;gap:12px;padding:0 0 12px}
-.acct-form{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:end;flex:1 1 300px;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
-.acct-form h4{flex-basis:100%;margin:0;font-size:15px}
-.acct-form p{flex-basis:100%;margin:0;color:var(--muted);font-size:13.5px}
-#pw-form{flex-basis:100%;background:var(--surface)}
-.staff-account{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;justify-content:space-between}
-.staff-account>div,#staff-add label{min-width:0;max-width:100%}.staff-account select,#staff-add select{max-width:100%}   /* §14 controls fit 375 px */
-#who{margin:0;color:var(--muted);font-size:14px}
-#msg{margin:8px 0;padding:0;font-weight:600;color:var(--ok)}
-#msg:not(:empty){padding:10px 14px;background:var(--ok-bg);border-radius:10px}
-#msg.err{color:var(--err);background:#fdecea}
-button.danger{background:var(--surface);color:var(--err);border-color:var(--err)}
-button.danger:hover{background:var(--surface-2)}
-#data-panel label,#data-panel input,#data-panel button,#data-panel li{max-width:100%;overflow-wrap:anywhere}
-.acct-form ul{flex-basis:100%;margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
-:root[data-theme=dark] #msg.err{background:#3a1512}
-/* Sections */
-#workspace>section{margin-top:34px}
-.sec-h{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-section h2{margin:0;font-size:24px;font-weight:750}
-section h3{font-size:17px}
-.sub{margin:4px 0 0;color:var(--muted)}
-/* Cards */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow);transition:box-shadow .2s,transform .2s,border-color .2s}
-.card:hover{border-color:color-mix(in srgb,var(--brand) 35%,var(--line));transform:translateY(-1px)}
-.card h4{margin:0;font-size:16.5px}
-.card p{margin:0;color:var(--muted);font-size:14px}
-.card .head{display:flex;gap:12px;align-items:center;margin-bottom:6px}
-.card .head p{font-size:13.5px}
-.card .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
-.card .meta{font-size:12.5px;color:var(--muted);margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
-.card .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.card .acts button{flex:1 1 auto}
-.card .acts .save{flex:0 0 auto}
-button.save[aria-pressed=true]{background:var(--surface);color:var(--brand);border-color:var(--brand)}
-.profile{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow);display:grid;gap:14px}
-.profile .head{display:flex;gap:14px;align-items:center}
-.profile .head h3{margin:0;font-size:22px}
-.profile .head p{margin:2px 0 0;color:var(--muted)}
-.profile .avatar{width:56px;height:56px;font-size:19px}
-.profile dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}
-.profile dt{color:var(--muted);font-size:13.5px}.profile dd{margin:0}
-.profile h4{margin:4px 0 0}
-.profile .times,.profile .acts{display:flex;flex-wrap:wrap;gap:8px}
-.profile .about{margin:0;line-height:1.55}
-.roster-profile{display:grid;gap:8px;flex:1 1 100%;width:100%;padding-top:12px;border-top:1px solid var(--line)}
-#roster .item{flex-wrap:wrap}
-#roster .item>div:first-child{flex:1 1 240px}
-.clinic-settings{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.clinic-settings summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}
-.clinic-settings fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
-.clinic-settings fieldset label{display:inline-flex;align-items:center;gap:4px;min-height:44px}
-.clinic-settings textarea{width:100%;min-height:70px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
-.roster-profile textarea{width:100%;min-height:70px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:600}
-.chip.brand{background:var(--brand-soft);color:var(--brand)}
-.stats{display:flex;gap:18px;margin:6px 0}
-.stats b{display:block;font-size:20px;color:var(--ink)}
-.stats span{font-size:12.5px;color:var(--muted)}
-.avatar{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--navy));color:#fff;font-weight:700;font-size:16px;letter-spacing:.02em}
-:root[data-theme=dark] .avatar{background:linear-gradient(135deg,#0e7c86,#1d3a5f)}
-.avatar::before{content:attr(data-i)}
-.avatar.hosp{border-radius:12px;background:var(--brand-soft);color:var(--brand)}
-.avatar.hosp::before{content:none}
-.avatar svg{width:24px;height:24px}
-.unverified{color:var(--muted)}
-/* Rows: appointments, bookings, schedule, roster */
-#staff-add label,#staff-add select{max-width:100%;min-width:0}   /* G3 account-type options are long: no 375 px overflow */
-.setup-list{list-style:none;padding:0;margin:0}.setup-list li{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}.setup-list li.done{opacity:.8}.setup-list h3{margin:0 0 4px;font-size:16px}.setup-list p{margin:4px 0}.setup-list li{overflow-wrap:anywhere}.setup-list button{max-width:100%;white-space:normal}.setup-clinic input,.setup-clinic textarea,.setup-clinic label{max-width:100%;min-width:0}.admin-clinic-list li{overflow-wrap:anywhere}
-.item{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;gap:16px;align-items:center;justify-content:space-between;margin:10px 0;box-shadow:var(--shadow)}
-.doctor-time,.doctor-time>p{min-width:0;max-width:100%;overflow-wrap:anywhere}   /* §19 read-only times fit 375 px with wide fonts */
-.item h3,.item h4{margin:0 0 4px;font-size:16px}
-.item p{margin:2px 0;color:var(--muted);font-size:14px}
-.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:flex-end}
-.ops label{font-weight:600}
-.state-held,.state-confirmed,.state-ended{display:inline-block;font-weight:650;font-size:13px;padding:3px 10px;border-radius:999px;margin:6px 0 2px!important}
-.state-held{color:var(--held)!important;background:var(--held-bg)}
-.state-confirmed{color:var(--ok)!important;background:var(--ok-bg)}
-.state-ended{color:var(--end)!important;background:var(--end-bg)}
-.booking{border-left:4px solid var(--line)}
-.booking.held{border-left-color:#d48806}.booking.confirmed{border-left-color:#12a15b}
-.ref{font-size:12.5px!important;font-variant-numeric:tabular-nums}
-.inactive{border-style:dashed;background:var(--surface-2)}
-.inactive h3::after{content:' (inactive)';font-weight:normal;color:var(--muted)}
-.focus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--brand-soft);padding:10px 14px;border-radius:12px;margin:0 0 10px}
-.focus button{min-height:34px;padding:6px 12px}
-details{margin-top:14px}
-summary{cursor:pointer;font-weight:650;color:var(--muted);padding:6px 0}
-/* Appointments: date strip and time groups */
-.days{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:thin}
-.day{flex:none;display:flex;flex-direction:column;align-items:center;gap:0;min-width:74px;padding:8px 12px;border-radius:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);font-weight:600;line-height:1.2;min-height:0}
-.day small{font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
-.day b{font-size:18px}
-.day span{font-size:11.5px;color:var(--muted);font-weight:500}
-.day:hover{background:var(--brand-soft);border-color:var(--brand)}
-.day[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
-.day[aria-pressed=true] small,.day[aria-pressed=true] span{color:var(--on-brand)}
-.dayhead{margin:18px 0 4px;font-size:15px;color:var(--ink)}
-.part{margin:10px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
-.slot{display:grid;grid-template-columns:84px 1fr auto;align-items:center}
-.slot .t{font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink)}
-.slot .t small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
-.slot .fee{font-weight:700;color:var(--ink)}
-.avail{display:inline-block;font-size:12.5px;font-weight:650;padding:2px 9px;border-radius:999px;margin-top:4px}
-.avail.available{background:var(--ok-bg);color:var(--ok)}
-.avail.unavailable{background:var(--end-bg);color:var(--end)}
-.avail.unconfirmed{background:var(--held-bg);color:var(--held)}
-/* Front page */
-#home,#portal-home{margin:-24px -24px 0;padding:0}
-.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 400px at 80% -10%,rgba(95,208,198,.28),transparent),linear-gradient(135deg,#0b2540 0%,#0a3d4f 55%,#0a5c66 100%);color:#fff;padding:64px max(24px,calc((100% - 1112px)/2)) 72px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0;color:#bfe9e4;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12.5px}
-.eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:#5fd0c6;box-shadow:0 0 0 4px rgba(95,208,198,.25)}
-.hero-h{font-size:clamp(32px,4.6vw,52px);line-height:1.06;margin:14px 0 16px;letter-spacing:-.035em;font-weight:800}
-.hero-h em{font-style:normal;color:#8be3da}
-.hero-p{color:#d4e4ea;margin:0 0 26px;font-size:17px;max-width:540px}
-.hero-ops{display:flex;gap:12px;flex-wrap:wrap}
-.hero-ops button{padding:13px 22px;font-size:15.5px;border-radius:12px}
-.hero #try-patient{background:#fff;color:#0b2540;border-color:#fff}
-.hero #try-patient:hover{background:#e6f6f4}
-.hero #try-how{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
-.hero #try-how:hover{background:rgba(255,255,255,.1)}
-.hero #try-staff{background:#fff;color:#0b2540;border-color:#fff}
-.hero #try-staff:hover{background:#e6f6f4}
-.hero #try-admin{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
-.hero #try-admin:hover{background:rgba(255,255,255,.1)}
-.portal-hero{grid-template-columns:1fr}
-.portal-note{color:#cfe3e8;font-size:14px;margin:22px 0 6px;max-width:620px}
-.hero #to-patient{color:#bfe9e4;border-color:transparent;background:transparent;padding-left:0}
-.assure{display:grid;gap:10px;margin:28px 0 0;padding:0;list-style:none;color:#cfe3e8;font-size:14px}
-.assure li{display:flex;align-items:center;gap:8px}
-.assure svg{width:16px;height:16px;color:#5fd0c6}
-/* Product preview (sample data, not a screenshot of real people) */
-.preview-ui{position:relative;justify-self:center;width:min(440px,100%)}
-.pv{background:#fff;color:#0d1b2a;border-radius:18px;box-shadow:0 24px 60px rgba(3,15,30,.45);padding:18px}
-.pv+.pv{margin-top:14px}
-.pv-main,.pv-side{position:relative;z-index:1}   /* straight and on one left edge (owner, 25 Dec: alignment) */
-.pv .row{display:flex;align-items:center;gap:12px}
-.pv .who{flex:1}
-.pv .who b{display:block;font-size:15px}
-.pv .who span{font-size:13px;color:#4f5e70}
-.pv .pill{align-self:flex-start;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#e4f5ec;color:#0d6b43}
-.pv .when{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;padding-top:14px;border-top:1px solid #e1e7ef;font-size:13.5px;color:#4f5e70}
-.pv .when b{color:#0d1b2a}
-.pv h5{margin:0 0 10px;font-size:13px;color:#4f5e70;text-transform:uppercase;letter-spacing:.06em}
-.pv .times{display:flex;flex-wrap:wrap;gap:8px}
-.pv .times span{padding:7px 12px;border:1px solid #e1e7ef;border-radius:10px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
-.pv .times span.on{background:#0a5c66;border-color:#0a5c66;color:#fff}
-.pv .av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#0a5c66,#0b2540);color:#fff;font-weight:700}
-.pv .pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.pv .pill i{width:8px;height:8px;border-radius:50%;background:#12a15b;box-shadow:0 0 0 0 rgba(18,161,91,.6);animation:ping 1.8s infinite}
-@media (prefers-reduced-motion:reduce){.pv .pill i{animation:none}}
-@keyframes ping{70%{box-shadow:0 0 0 10px rgba(18,161,91,0)}100%{box-shadow:0 0 0 0 rgba(18,161,91,0)}}
-.band{max-width:1160px;margin:0 auto;padding:0 24px}   /* one left edge with the header and the app */
-.home-sec{padding:56px 0 8px}
-.home-h{margin:0 0 6px;font-size:clamp(24px,3vw,32px);font-weight:800;letter-spacing:-.025em}
-.home-sub{margin:0 0 22px;color:var(--muted);font-size:16px;max-width:640px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
-.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;font-weight:700;font-size:17px;box-shadow:var(--shadow);min-height:0}
-.tile:hover{background:var(--surface);border-color:var(--brand);box-shadow:0 8px 28px rgba(10,92,102,.14);transform:translateY(-2px)}
-.tile svg{width:44px;height:44px;padding:10px;border-radius:12px;background:var(--brand-soft);color:var(--brand);margin-bottom:10px}
-.tile span{font-weight:500;font-size:14px;color:var(--muted)}
-.tile em{margin-top:10px;font-style:normal;font-size:13.5px;color:var(--brand);font-weight:650}
-.steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;counter-reset:s}
-.steps li{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
-.steps h3{margin:12px 0 6px}
-.steps p{margin:0;color:var(--muted)}
-.steps b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font-size:15px}
-.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
-.role{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
-.role svg{width:28px;height:28px;color:var(--brand)}
-.role h3{margin:4px 0 0}
-.role p{margin:0 0 10px;color:var(--muted);flex:1}
-.role ul{margin:0 0 12px;padding-left:18px;color:var(--muted);font-size:14px}
-.role button{align-self:flex-start}
-.role.feature{background:linear-gradient(160deg,#0b2540,#0a5c66);border-color:transparent;color:#fff}
-.role.feature p,.role.feature ul{color:#d4e4ea}
-.role.feature svg{color:#8be3da}
-.role.feature button{background:#fff;color:#0b2540;border-color:#fff}
-.trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:0;padding:0;list-style:none}
-.trust li{display:flex;gap:12px;align-items:flex-start;padding:18px;border-radius:14px;background:var(--surface-2)}
-.trust svg{flex:none;width:22px;height:22px;color:var(--brand)}
-.trust b{display:block;margin-bottom:2px}
-.trust span{color:var(--muted);font-size:14px}
-footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(--muted);font-size:13.5px;text-align:center}
-/* Phone app bar */
-.tabbar{display:none}
-@media(max-width:760px){
-  header .bar{padding:10px 16px}
-  .sos-panel{right:16px}
-  /* Fit 375 px whatever the fonts (CI's are wider): the bar may shrink the title, never push past the screen (DA-115) */
-  header .bar{gap:8px}
-  .brand>div{min-width:0}
-  header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .nav{flex-shrink:0;gap:2px}
-  .sos>summary{padding:8px;font-size:13px;gap:4px}
-  header .tagline,.nav .navlink{display:none}
-  #home-open{font-size:13px;white-space:nowrap;padding:6px 8px}
-  main{padding:16px 16px 96px}
-  #home,#portal-home{margin:-16px -16px 0}
-  .hero{grid-template-columns:1fr;padding:36px 16px 44px;gap:32px}
-  .band{padding:0 16px}
-  .home-sec{padding:40px 0 4px}
-  .item{flex-direction:column;align-items:stretch}
-  .ops{justify-content:flex-start}
-  .slot{grid-template-columns:70px 1fr}
-  .slot .ops{grid-column:1/-1}
-  .tabbar.on{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(13,27,42,.08)}
-  .tabbar button{display:flex;flex-direction:column;align-items:center;gap:2px;background:transparent;border:0;color:var(--muted);font-size:11.5px;font-weight:650;padding:6px 2px;min-height:52px}
-  .tabbar button svg{width:22px;height:22px}
-  .tabbar button[aria-current=page]{color:var(--brand)}
-}
-/* §21 Language (G4): English | Filipino. On a phone it takes its own slim row under the bar, so nothing is squeezed. */
-.lang{display:flex;align-items:center;gap:2px;flex:none}
-.lang>span{color:var(--muted)}
-.lang button{padding:6px 8px;min-height:36px;font-size:13px}
-.lang button[aria-pressed=true]{color:var(--brand);text-decoration:underline;text-underline-offset:3px}
-.lang-draft{max-width:1160px;margin:0 auto;padding:0 24px 6px;font-size:12.5px;color:var(--muted);text-align:right}
-@media(max-width:760px){.lang-draft{padding:0 16px 4px}}
-@media(max-width:760px){
-  header .bar{flex-wrap:wrap;row-gap:0}
-  .brand{flex:1 1 0}
-  .lang{flex-basis:100%;justify-content:flex-end;margin:-6px 0 -4px}
-  .lang button{min-height:32px;padding:4px 8px}
-  :root[lang=fil] #home-open{white-space:normal;max-width:8.5em;line-height:1.15}   /* longer Filipino words wrap, never push past 375 px */
-}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-/* §18 reports (G11) */
-#report-form label,#report-form input,.form select{max-width:100%}   /* wider CI fonts must not widen a 375 px screen */
-#report-out,#audit-out{max-width:100%;overflow-wrap:anywhere}
-.report-table{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.report-table table{border-collapse:collapse;width:100%;font-size:14px}
-.report-table caption{text-align:left;font-weight:700;padding:10px 12px 4px}
-.report-table th,.report-table td{text-align:left;padding:8px 12px;border-top:1px solid var(--line);vertical-align:top}
-.report-table td{font-variant-numeric:tabular-nums}
-.report-chart{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.report-chart figcaption{font-weight:700;margin-bottom:6px}
-/* DA-207: the SVG is drawn at 320 user units; at 100% of a desktop column it scaled its 12 px labels to about 4x body size.
-   It now never grows past its drawn width (labels stay 12 px) and still shrinks to fit a 375 px phone. */
-.report-chart svg{display:block;width:100%;max-width:320px;height:auto}
-.report-chart rect{fill:var(--brand)}.report-chart .lbl{fill:var(--ink);font-size:12px}.report-chart .val{fill:var(--ink);font-size:12px;font-weight:700}
-a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:42px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;font-weight:650;text-decoration:none;margin:4px 0}
-/* G9 schedule tools: free text and controls never widen a 375 px screen (CI fonts are wider than local ones) */
-#templates,#generate,#cancel-day,#verify-week{max-width:100%}
-#templates>*,#generate>*,#cancel-day>*,#verify-week>*{max-width:100%;overflow-wrap:anywhere}
-#templates fieldset{min-width:0;border:1px solid var(--line,#ccd);border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px}
-#templates fieldset label{display:inline-flex;align-items:center;gap:4px}
-.preview{margin:14px 0 4px;color:#526971;font-size:13px;text-align:center}#demo-progress{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#0b2540;color:#fff;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(3,15,30,.35);text-align:center}#demo-progress[hidden]{display:none}</style>
+<link rel="stylesheet" href="ui/core.css"><style>.preview{margin:14px 0 4px;color:#526971;font-size:13px;text-align:center}#demo-progress{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#0b2540;color:#fff;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(3,15,30,.35);text-align:center}#demo-progress[hidden]{display:none}#demo-stale{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:70;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#b42318;color:#fff;font-weight:600;text-align:center}#demo-stale[hidden]{display:none}#demo-reset{margin-left:6px;font-size:13px;padding:2px 8px}</style>
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
 <div><h1>TrenovaHealth</h1><p class="tagline" id="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
@@ -390,7 +74,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 <div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2"/><circle cx="12" cy="9" r="3"/><path d="M20 21v-1.5a3 3 0 0 0-2.5-3M4 21v-1.5a3 3 0 0 1 2.5-3M17 5.5a3 3 0 0 1 0 5.8M7 5.5a3 3 0 0 0 0 5.8"/></svg><h3>Hospital admin</h3><p>Add doctors, keep their profiles, languages and clinic hours current, and take a doctor off the listing. Admins have no access to bookings.</p></div>
 </div></div></div>
 </section>
-<p class="preview" id="demo-banner"><strong>MVP preview</strong> with sample hospitals and doctors: no real bookings or payments, and nothing leaves your browser. For urgent medical needs, seek emergency care. <span id="demo-status" role="status">Loading…</span></p>
+<p class="preview" id="demo-banner"><strong>MVP preview</strong> with sample hospitals and doctors: no real bookings or payments, and nothing leaves your browser. For urgent medical needs, seek emergency care. <span id="demo-status" role="status">Loading…</span> <button id="demo-reset" type="button" class="ghost" data-no-boot>Reset demo data</button></p>
 <div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="staff-north">North scheduling staff</option><option value="staff-central">Central scheduling staff</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
 <details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
@@ -425,26 +109,20 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 <h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
 <section id="appointments-section" aria-labelledby="appt-h"><div class="sec-h"><div><h2 id="appt-h">Available appointments</h2><p class="sub">Choose a day, then a time. Times are Manila time.</p></div></div><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear" class="secondary">Show all appointments</button></p><div id="days" class="days" role="group" aria-label="Choose a day"></div><div id="slots"></div></section>
 </div>
-<footer>TrenovaHealth MVP · HMO coverage is shown only as each hospital lists it.</footer></main><p id="demo-progress" aria-hidden="true" hidden></p>
+<footer>TrenovaHealth MVP · HMO coverage is shown only as each hospital lists it.</footer></main><p id="demo-progress" aria-hidden="true" hidden></p><p id="demo-stale" role="alert" data-no-boot hidden>This page is out of date. Reload to continue. <button id="demo-stale-reload" type="button">Reload</button></p>
 <nav id="tabbar" class="tabbar" aria-label="App">
 <button id="tab-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
 <button id="tab-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find care</button>
 <button id="tab-bookings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span id="tab-bookings-t">Bookings</span></button>
 <button id="tab-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</button>
 </nav>
-<script src="demo/shim.js"></script><script>
-const $=id=>document.getElementById(id);
-const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
-const data=x=>{x.setAttribute('data-no-translate','');return x};   // §21: API data (names, places, bios) is never translated
-const dataOptions=s=>{for(const o of Array.from(s.children))data(o);return s};   // §21: a list of names; the select's own label still translates
-let generation=0;
+<script src="demo/shim.js"></script><script src="ui/core.js"></script><script src="ui/booking.js"></script>
+<script>
 let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
 let timers=[];  // live hold countdowns for the current view
 let visitTimer=null,visitDue=0;   // §4a: one refresh when the next visit button becomes allowed (Codex #109)
 let queueClinic=null;   // the clinic and day the desk is looking at; kept across refreshes for the same person only
 let queueCtx=null,queueSeen='',queueSeq=0,queueBusy=false;   // queueSeq: only the latest load may render (Codex #106)   // the queue's live-refresh context and the last data it rendered
-let actionsInFlight=0;   // buttons whose request is still out; the queue's live refresh waits for them
-const pendingKeys=new Map();   // unanswered number requests: action|clinic|day -> idempotency key (Codex #106)
 const heldFor=new Map();       // slot -> this patient's held booking whose submit has no server answer yet (Codex #108)
 let saved=new Map();          // 'hospital|doctor' -> saved entry, for the signed-in patient only (contract §13)
 let saveButtons=[];
@@ -457,13 +135,6 @@ let expiryCheck=new Set();         // holds whose countdown ended: the next rend
 // Two front doors (owner, 25 Dec; DA-107). Patients use the patient site. Hospital admins and scheduling staff (or a
 // doctor's secretary) keep the listing inside the hospital portal at .../portal/. The server enforces every role
 // either way; this decides which door the page shows. Signed in, the door follows the role; signed out, the address.
-// Door from the address. An explicit index.html is optional on both doors (Codex, #95): /x/, /x/index.html,
-// /x/portal, /x/portal/ and /x/portal/index.html are all recognised, and links are built from the site root.
-const PORTAL_RE=/\/portal(\/(index\.html)?)?$/;
-function surfaceOf(path){return PORTAL_RE.test(path||'')?'portal':'patient'}
-function siteRoot(path){let p=(path||'/').replace(/\/index\.html$/,'/').replace(PORTAL_RE,'/');return p.endsWith('/')?p:p+'/'}
-function urlFor(path,s){const r=siteRoot(path);return s==='portal'?r+'portal/':r}
-const loc=typeof location!=='undefined'?location:null;
 let surface=surfaceOf(loc&&loc.pathname);
 const surfaceFor=role=>role==='staff'||role==='secretary'||role==='doctor'||role==='admin'?'portal':'patient';
 function surfaceUrl(s){return urlFor(loc.pathname,s)}
@@ -478,42 +149,15 @@ function setSurface(s,push){
   $('home-open').textContent=portal?'Portal home':'About TrenovaHealth';
   if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'staff-north':'patient-a';
 }
-let homeOpen=false;
-let pendingSignIn=null;   // {seq, role} while a sign-in is in flight (Codex, #95: a door change must cancel it)    // the front page shows while signed out, or when "About TrenovaHealth" is chosen
-let session=null;      // {persona, role, tenant, expires, mode} from POST/GET /session, or null
-let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
-let demoPersonas=true, registrationOpen=true;   // from GET /health (§2.8, DA-152)
-let signinSeq=0, signinChain=Promise.resolve();
 // §19 (G10): the doctor's portal wording.
 const DOCTOR_SUB='Your own bookings at your hospital, soonest first. You see the patient\'s name and number on requested and confirmed visits; each view is logged. Your desk confirms and cancels.';
 const DOCTOR_STATE={held:'Patient is still booking (2-minute hold)',requested:'Requested — your desk confirms or declines it'};
 const DOCTOR_TIME={available:'Open',unconfirmed:'Waiting for the desk to verify',held:'Being booked',requested:'Requested',confirmed:'Booked'};
-// DA-211: every demo persona has its name here, so no one reads "Signed in as your account".
-const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin','secretary-north':'North doctor\'s secretary','doctor-north':'North doctor (Dr. Demo A)'};
 // DA-206 (owner decision G1b-2, 27 Dec; contract §2.7 rule 2): on a confirmed visit the desk sees the patient's name, the
 // doctor and the day and time, to check the right person in. Never what the patient is seen for (directive #11).
 const STAFF_SUB='Holds and appointments at your hospital. On confirmed visits you see the patient\'s name, the doctor and the day and time, to check the patient in; never what the patient is being seen for. Each list that shows names is logged.';
 // DA-211 (§14): the secretary's own wording, not the patient's.
 const SECRETARY_SUB='Bookings with the doctors you work for, newest first. On requested and confirmed visits you see the patient\'s name and number, the doctor and the time; never what the patient is being seen for. Each view is logged.';
-const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
-async function call(path,method='GET',body,expect){
-  // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
-  // tab's *expectation*: if another tab signed in as someone else, the server refuses (§2.4) instead of
-  // acting as the other persona. The passcode only ever travels in the POST /session body.
-  const headers={'Content-Type':'application/json',...(expect?{'X-Session-Persona':expect}:{})};
-  const r=await fetch(path,{method,credentials:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})});
-  let v={};try{v=await r.json()}catch(e){}
-  return {status:r.status,ok:r.ok,v};
-}
-class SignedOut extends Error{}
-async function req(ctx,path,method='GET',body){
-  const {status,ok,v}=await call(path,method,body,ctx.persona);
-  if(status===401){if(current(ctx))signedOut((typeof v.detail==='string'?v.detail+'. ':'')+'Signed out — sign in again.');throw new SignedOut('Signed out — sign in again.')}
-  // The status tells a server refusal (the request was answered) from a lost response (fetch threw: no status).
-  if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.'),{status});
-  return v;
-}
-function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new','delete-password','delete-confirm'])$(id).value=''}
 function clearWorkspace(text){
   clearPasswords();   // Codex #113: typed passwords never outlive the identity they were typed for (sign-out, switch, sign-in)
   clinicDraft=null;timers=[];if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);visitTimer=null;
@@ -544,37 +188,6 @@ function showWho(){
   $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
-function signedOut(text){
-  ++generation;session=null;showWho();clearWorkspace('Sign in to see this.');message(text,true);
-}
-function signIn(persona){
-  const passcode=authMode==='hosted'?$('passcode').value:undefined;
-  return startSignIn('/session',passcode===undefined?{persona}:{persona,passcode},persona.split('-')[0],'');
-}
-// §2.8: one ordered lifecycle for every way in (persona, account, new account). Sign-ins run one at a time and only
-// the latest one asked for is sent, so the cookie always belongs to the last choice (a slow earlier one never wins).
-// `role` is known in advance only for a persona; an account's role is learnt from the reply.
-function startSignIn(path,body,role,done){
-  const seq=++signinSeq;homeOpen=false;pendingSignIn={seq,role};
-  ++generation;session=null;showWho();clearWorkspace('Signing in…');message('Signing in…');
-  signinChain=signinChain.then(async()=>{
-    if(seq!==signinSeq)return;
-    const {ok,v}=await call(path,'POST',body);
-    if(pendingSignIn&&pendingSignIn.seq===seq)pendingSignIn=null;
-    if(seq!==signinSeq)return;
-    clearPasswords();   // never left in the page
-    if(!ok){signedOut(typeof v.detail==='string'?v.detail:'Sign-in failed.');return}
-    if(path==='/accounts')$('reg-name').value=$('reg-phone').value='';
-    adopt(v,done);
-  }).catch(()=>{if(seq===signinSeq)signedOut('Sign-in failed. Check the connection and try again.')});
-  return signinChain;
-}
-function adopt(v,done=''){
-  session=v;if(PERSONA_NAMES[v.persona])$('persona').value=v.persona;
-  if(v.account){$('acct-login').value='';$('acct-panel').open=false}
-  showWho();
-  refresh(done);   // not awaited: a slow load for one sign-in must never hold up the next
-}
 // The account forms: sign in, create a patient account (patient door, when open) and change a password.
 function accountForms(){
   const acct=!!(session&&session.account), forced=!!(acct&&session.must_change_password);
@@ -592,7 +205,6 @@ function accountForms(){
   const personas=demoPersonas;   // DA-152: a hosted site without the demo passcode has no personas at all
   $('persona').disabled=!personas;$('signin').hidden=!personas;$('persona-l').hidden=!personas;$('persona').hidden=!personas;
 }
-function signInPrompt(){return demoPersonas?'Enter the demo passcode and choose Sign in, or sign in with your account.':'Sign in with your account.'}
 $('acct-form').onsubmit=e=>{
   if(e&&e.preventDefault)e.preventDefault();
   const login=$('acct-login').value.trim(),password=$('acct-password').value;
@@ -677,70 +289,8 @@ $('delete-form').onsubmit=async e=>{
   signinChain=run;
   return run;
 };
-function signOut(){
-  // Same ordered lifecycle as sign-in: the old workspace is gone at once, and a later sign-in waits
-  // for this DELETE, so a slow sign-out can never undo it.
-  const seq=++signinSeq;pendingSignIn=null;   // a sign-in still in flight is cancelled by this one
-  signedOut('Signing out…');$('msg').className='';
-  signinChain=signinChain.then(async()=>{
-    const {ok}=await call('/session','DELETE');
-    if(seq!==signinSeq)return;
-    message(ok?'Signed out.':'Sign-out could not be confirmed by the server; sign in again to continue.',!ok);
-  }).catch(()=>{if(seq===signinSeq)message('Sign-out could not be confirmed by the server; sign in again to continue.',true)});
-  return signinChain;
-}
-// msgSeq counts messages written; the DOM translation (G4) rewrites the text without counting, so a check by text would fail in Filipino.
-let msgSeq=0;
-function message(t,err=false){msgSeq++;$('msg').textContent=t;$('msg').className=err?'err':''}
-function action(ctx,text,fn,disabled=false,label){
-  let b=el('button',text);b.disabled=disabled;if(label)b.setAttribute('aria-label',label);
-  b.onclick=async()=>{
-    if(!current(ctx)||b.disabled)return;
-    b.disabled=true;actionsInFlight++;
-    try{
-      const done=await fn();
-      if(current(ctx)){
-        await refresh(typeof done==='string'?done:'Updated.');
-        // #32: the refresh replaced the button that had focus; keep keyboard users on the result, not the page top.
-        // refresh() starts a new generation, so check that the same person is still signed in.
-        if(session&&session.persona===ctx.persona&&!b.isConnected&&(!document.activeElement||document.activeElement===document.body))$('msg').focus();
-      }
-    }catch(e){
-      if(current(ctx)){message(e.message,true);b.disabled=false}
-    }finally{actionsInFlight--}
-  };
-  return b;
-}
-function field(labelText,input){let l=el('label',labelText);l.append(input);return l}
-function input(type,value='',attrs={}){let i=el('input','');i.type=type;i.value=value;for(let k in attrs)i.setAttribute(k,attrs[k]);return i}
-function select(options,value){let s=el('select','');for(let [v,t] of options){let o=el('option',t);o.value=v;s.append(o)}s.value=value??(options[0]?options[0][0]:'');return s}
-const NV='Not verified';
-const fee=(a,b)=>a==null?'Fee: '+NV:(a===b?'Fee: ₱'+a:'Fee: ₱'+a+'–₱'+b);
-const plural=(n,one,many)=>n+' '+(n===1?one:many);
-// One date style everywhere (DA-55), matching the server's §9.5 labels ("Sat 26 Dec 09:00"). Built by hand from
-// Manila time (UTC+8, no daylight saving), because browsers' locale data differs (e.g. "Sept" against "Sep").
-const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const manila=epoch=>{const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padStart(2,'0');
-  return {wd:WD[t.getUTCDay()],d:p(t.getUTCDate()),mo:MO[t.getUTCMonth()],y:t.getUTCFullYear(),hm:p(t.getUTCHours())+':'+p(t.getUTCMinutes())}};
-const day=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+m.y};
 function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
 function show(f){focus=f;refresh()}
-const initials=name=>name.replace(/^Dr\.\s*/,'').split(/\s+/).filter(Boolean).slice(-2).map(w=>w[0]).join('').toUpperCase();
-const HOSP_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M10 10h4M12 8v4M9 21v-4h6v4"/></svg>';
-const chip=(t,cls)=>{let x=el('span',t);x.className='chip'+(cls?' '+cls:'');return x};
-const wrap=(cls,...xs)=>{let d=el('div','');d.className=cls;d.append(...xs.filter(Boolean));return d};
-// One card style for hospitals and doctors: who, where, the facts that matter, then actions (DA-81).
-function card(title,subtitle,lines,button,label,kind){
-  let c=el('article','');c.className='card';
-  let a=el('span','');a.className='avatar'+(kind==='hospital'?' hosp':'');a.setAttribute('aria-hidden','true');
-  if(kind==='hospital')a.innerHTML=HOSP_ICON;else a.setAttribute('data-i',initials(title));
-  let who=data(el('div',''));who.append(el('h4',title),el('p',subtitle));
-  c.append(wrap('head',a,who));
-  for(let l of lines)if(l)c.append(typeof l==='string'?el('p',l):l);
-  let b=el('button',button);b.setAttribute('aria-label',label);c.append(wrap('acts',b));return [c,b];
-}
-function verified(text){let p=el('p',text);p.className='unverified';return p}
-function meta(...xs){let p=el('p',xs.filter(Boolean).join(' · '));p.className='meta';return p}
 
 /* ---- Saved doctors (contract §13, N15): private to the patient (directive #11) ---- */
 const favKey=(h,p)=>h+'|'+p;
@@ -923,155 +473,6 @@ function renderSlotList(ctx,slots){
   }
 }
 
-/* ---- Bookings: states, countdown, reschedule, cancel (A06, A09, A10, A14, A15) ---- */
-// §6a (G1b, DA-126): a hold is only the 2-minute checkout. Submitting it either confirms at once (hospitals that confirm
-// automatically) or sends a request the hospital answers within its stated window. Nothing waits on a 2-minute staff race.
-const STATE={held:'Not booked yet — finish booking to keep this time',requested:'Requested — waiting for the hospital to answer',
-  confirmed:'Confirmed',canceled:'Cancelled — the time was released',expired:'Not booked — the 2-minute hold ran out and the time was released',
-  unanswered:'Not answered — the hospital did not reply in time, so the time was released. Please book another time.',
-  rescheduled:'Moved to another time (see the new booking)'};
-// §4a (G1b-2): what happened at the visit. Staff record it; the server is the authority on what is allowed when.
-const VISIT={arrived:'Arrived — checked in at the desk',seen:'Seen by the doctor',no_show:'Did not attend'};
-const VISIT_PATIENT={...VISIT,no_show:'Recorded as not attended. If this is wrong, tell the hospital desk.'};
-const VISIT_NEXT={'':['arrived','seen','no_show'],arrived:['seen'],no_show:['arrived','seen'],seen:[]};
-const VISIT_BUTTON={arrived:'Arrived',seen:'Seen',no_show:'No-show'};
-function visitActions(ctx,item){
-  const start=item.starts_at==null?null:Date.parse(item.starts_at)/1000, now=Date.now()/1000;
-  // A screen left open must offer a button when its window opens: refresh at the next boundary (at most 6 h ahead,
-  // then re-checked), so a desk never waits for a manual reload to record No-show (Codex #109).
-  const next=start==null?null:[start-2*3600,start].find(t=>t>now);
-  if(next!=null&&typeof setTimeout==='function'){
-    const ms=Math.min((next-now)*1000+500,6*3600e3);
-    if(!visitTimer||Date.now()+ms<visitDue){
-      if(visitTimer&&typeof clearTimeout==='function')clearTimeout(visitTimer);
-      visitDue=Date.now()+ms;visitTimer=setTimeout(()=>{visitTimer=null;if(current(ctx))refresh()},ms);
-    }
-  }
-  if(start==null||now<start-2*3600)return [];   // the window opens 2 hours before the appointment
-  return VISIT_NEXT[item.attendance||''].filter(a=>a!=='no_show'||now>=start).map(a=>action(ctx,VISIT_BUTTON[a],async()=>{
-    await req(ctx,'/bookings/'+item.id+'/attendance','POST',{status:a});return 'Recorded: '+VISIT[a].toLowerCase()+'.'},false,'Record booking '+item.id.slice(0,8)+' as '+VISIT_BUTTON[a].toLowerCase()));
-}
-const SECRETARY_NOTICE='If the doctor has a secretary, they will see your name and number to manage this appointment.';
-const STAFF_STATE={held:'Patient is still booking (2-minute hold)',requested:'Request — confirm or decline before the deadline'};
-function modeText(h){return h.booking_mode==='request'
-  ?'Bookings are requests: the hospital answers within '+plural(h.confirm_window_hours,'hour','hours')+' (or before the appointment)'
-  :'Open times are confirmed as soon as you book'}
-function submittedText(b){return b.state==='confirmed'?'Booked. Your appointment is confirmed.'
-  :'Request sent. The hospital will answer by '+when(b.expires)+'. Do not travel until it is confirmed. If the hospital does not answer, the time is released and you can book another.'}
-// One click books: hold (the key is kept until the server answers, so a lost reply is retried safely), then submit.
-// The held booking's id is kept until submit gets a server answer, so clicking again after a lost submit reply
-// finishes the same booking (submit is idempotent) instead of trying to hold the time a second time (Codex #108).
-async function book(ctx,slotId){
-  let bid=heldFor.get(slotId);
-  if(!bid){
-    bid=(await issueOnce('hold',slotId,'',key=>req(ctx,'/bookings/hold','POST',{slot_id:slotId,idempotency_key:key}))).id;
-    if(!current(ctx))return;   // the person changed while the hold was in flight: never submit on their behalf
-    heldFor.set(slotId,bid);
-  }
-  try{const b=await req(ctx,'/bookings/'+bid+'/submit','POST');heldFor.delete(slotId);return submittedText(b)}
-  catch(e){
-    if(e&&e.status){heldFor.delete(slotId);throw e}   // the server answered: nothing to finish
-    throw Error('The connection dropped before your booking was finished. The time is held for you for 2 minutes: press the button again to finish booking.');
-  }
-}
-const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0');
-function countdown(ctx,item){
-  if(item.state!=='held'||typeof item.expires!=='number')return null;
-  let p=el('p','');p.className='state-held';
-  const t={ctx,node:p,expires:item.expires,id:item.id};
-  paint(t);timers.push(t);return p;
-}
-function paint(t){
-  const left=t.expires-Date.now()/1000;
-  if(left>0){t.node.textContent='This time is held for you for '+clock(left)+'.';return}
-  t.node.textContent='The hold ran out — checking…';
-  if(!expiryRefreshed.has(t.id)){expiryRefreshed.add(t.id);expiryCheck.add(t.id);if(current(t.ctx))refresh()}
-}
-if(typeof setInterval==='function')setInterval(()=>{for(const t of timers)if(current(t.ctx))paint(t)},1000);
-const LIVE=['held','requested','confirmed'];
-function bookingRow(ctx,item,slots){
-  // §14: a doctor's secretary works the same desk actions as staff, for their assigned doctors only (the server decides).
-  const patient=ctx.role==='patient', staff=ctx.role==='staff'||ctx.role==='secretary', secretary=ctx.role==='secretary', doctor=ctx.role==='doctor';
-  let row=el('article','');row.className='item booking '+item.state;
-  let left=el('div','');
-  // §9.8 (G9): a day the hospital cancelled says so, with the reason in words.
-  let st=el('p',item.state==='canceled'&&item.hospital_cancel_reason?'Cancelled by the hospital — '+(CANCEL_WORDS[item.hospital_cancel_reason]||'a hospital scheduling change')+'. Please book another time.'
-    :(staff&&STAFF_STATE[item.state])||(doctor&&DOCTOR_STATE[item.state])||STATE[item.state]||item.state);
-  st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
-  // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
-  // DA-212: the heading is the appointment only; the state is said once, in words, by the line below (STATE, STAFF_STATE...).
-  // DA-216: a booking the desk or a secretary sees with a name comes without its specialty; the card says "Appointment".
-  left.append(el('h3',item.specialty||'Appointment'),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
-  // Owner amendment (27 Dec, check-in; §2.7): the desk sees who a confirmed visit is for. The server sends the name
-  // for confirmed bookings only, and logs each list that shows names.
-  if(staff&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n)}
-  // §14: the secretary also gets the number, to call the patient about this appointment. Each view is logged.
-  if(secretary&&item.patient_name)left.append(el('p','Mobile: '+(item.patient_contact||'No number on file')));
-  // §19: the treating doctor sees who their own requested and confirmed bookings are for. Each view is logged.
-  if(doctor&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n,el('p','Mobile: '+(item.patient_contact||'No number on file')))}
-  const cd=countdown(ctx,item);if(cd)left.append(cd);
-  if(item.attendance){let v=el('p',(patient?VISIT_PATIENT:VISIT)[item.attendance]||item.attendance);v.className=item.attendance==='no_show'?'state-ended':'state-confirmed';left.append(v)}
-  if(item.state==='requested'&&typeof item.expires==='number')left.append(el('p',(staff?'Answer by ':doctor?'Your desk answers by ':'The hospital will answer by ')+when(item.expires)+'.'+(patient?' Do not travel until it is confirmed.':'')));
-  let ref=el('p','Reference '+item.id.slice(0,8)+' · '+item.slot_id);ref.className='ref';left.append(ref);   // slot id matches the staff schedule
-  row.append(left);
-  let ops=el('div','');ops.className='ops';
-  if(patient&&LIVE.includes(item.state)&&!item.attendance){let t=el('p',SECRETARY_NOTICE);t.className='ref';left.append(t)}   // §14 transparency
-  if(patient&&item.state==='held')ops.append(action(ctx,'Finish booking',async()=>submittedText(await req(ctx,'/bookings/'+item.id+'/submit','POST')),false,'Finish booking '+item.id.slice(0,8)));
-  if(staff&&item.state==='requested')ops.append(action(ctx,'Confirm',async()=>{await req(ctx,'/bookings/'+item.id+'/confirm','POST');return 'Booking confirmed. The patient now sees it as confirmed.'},false,'Confirm booking '+item.id.slice(0,8)),
-    action(ctx,'Decline',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Request declined. The time is open again.'},false,'Decline booking '+item.id.slice(0,8)));
-  if((staff||doctor)&&item.state==='confirmed')ops.append(...visitActions(ctx,item));   // §19: a doctor records visits, never confirms or cancels
-  if(!doctor&&LIVE.includes(item.state)&&!item.attendance&&!(staff&&item.state==='requested'))ops.append(action(ctx,'Cancel',async()=>{await req(ctx,'/bookings/'+item.id+'/cancel','POST');return 'Booking cancelled. The time is open again.'},false,'Cancel booking '+item.id.slice(0,8)));
-  const past=item.starts_at!=null&&Date.parse(item.starts_at)<=Date.now();   // a visit that has happened cannot be moved (#84)
-  if(patient&&LIVE.includes(item.state)&&past&&!item.attendance)ops.append(el('p','This appointment time has passed.'));
-  if(patient&&LIVE.includes(item.state)&&!past&&!item.attendance){
-    const targets=slots.filter(x=>x.availability==='available'&&x.id!==item.slot_id);
-    if(targets.length){
-      const pick=dataOptions(select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital])));
-      pick.setAttribute('aria-label','New time for booking '+item.id.slice(0,8));
-      ops.append(field('Change to',pick),action(ctx,'Move booking',async()=>{
-        // DA-260 (Codex #132): the key is kept for this booking and new time until the server answers, so a retry
-        // after a lost reply replays the move that already happened instead of being refused for the moved booking.
-        const to=pick.value;let r;
-        try{r=await issueOnce('move',item.id,to,key=>req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:to,idempotency_key:key}))}
-        catch(e){
-          // A refusal means this card may be out of date (the booking was already moved, the time was taken):
-          // reload the list from the server, then show the server's reason.
-          if(!(e&&e.status)||!current(ctx))throw e;
-          await refresh();if(session&&session.persona===ctx.persona)message(e.message,true);return;
-        }
-        return r.booking.state==='held'?'Moved. Finish booking to keep the new time; your old time was released.':'Moved; your old time was released. '+submittedText(r.booking)},false,'Move booking '+item.id.slice(0,8)+' to the selected time'));
-    }else ops.append(el('p','No other open times to move to.'));
-  }
-  row.append(ops);return row;
-}
-// Soonest appointment first; a booking with no published time goes last (never guessed).
-const bySoonest=(a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at))||a.id.localeCompare(b.id);
-function renderBookings(ctx,bookings,slots){
-  $('bookings').replaceChildren();
-  if(ctx.role!=='patient'){   // staff keep one list, newest first (§4 order); a doctor's patients come soonest first (§19)
-    if(!bookings.length)$('bookings').append(el('p',ctx.role==='secretary'?'No bookings for your doctors.':ctx.role==='doctor'?'No bookings with you yet.':'No bookings for this persona.'));
-    for(const item of ctx.role==='doctor'?[...bookings].sort(bySoonest):bookings)$('bookings').append(bookingRow(ctx,item,slots));
-    return;
-  }
-  // #58: patients see what is coming first; ended bookings are kept but out of the way.
-  // DA-212: a visit with attendance recorded (arrived, seen, no-show) has happened, so it is past, not upcoming.
-  const ahead=b=>LIVE.includes(b.state)&&!b.attendance;
-  const upcoming=bookings.filter(ahead).sort(bySoonest);
-  const past=bookings.filter(b=>!ahead(b));   // API order: newest first
-  const up=el('section','');up.setAttribute('aria-labelledby','upcoming-h');
-  const uh=el('h3','Upcoming');uh.setAttribute('id','upcoming-h');up.append(uh);
-  if(!upcoming.length)up.append(el('p','No upcoming bookings.'));
-  for(const item of upcoming)up.append(bookingRow(ctx,item,slots));
-  $('bookings').append(up);
-  if(past.length){
-    const d=el('details','');d.setAttribute('id','past-bookings');
-    // DA-212: a visit recorded in the last 24 hours opens the group, so the patient sees what was recorded without a search.
-    if(past.some(b=>b.attendance&&typeof b.attendance_at==='number'&&Date.now()/1000-b.attendance_at<86400))d.open=true;
-    d.append(el('summary','Past bookings ('+past.length+')'));
-    for(const item of past)d.append(bookingRow(ctx,item,slots));
-    $('bookings').append(d);
-  }
-}
 
 /* ---- Staff schedule workspace (contract §9, §10.7; A16) ---- */
 const manilaInput=iso=>iso?new Date(Date.parse(iso)+8*3600e3).toISOString().slice(0,16):'';
@@ -1246,7 +647,6 @@ async function loadDoctorTimes(ctx){
 /* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
 const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
 const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder',hospital_cancel:'Cancelled by the hospital',queue_day_cancel:'Cancelled by the hospital'};
-const when=epoch=>{const m=manila(epoch);return m.wd+' '+m.d+' '+m.mo+' '+m.hm};
 function renderWaitlist(ctx,entries,msgs){
   $('waitlist').replaceChildren();$('messages').replaceChildren();
   // An empty section only pushes search further down a phone screen; it appears once there is something in it.
@@ -1292,15 +692,6 @@ function renderReminders(ctx){
 }
 
 /* ---- §15 Virtual OPD queue (government hospitals): patient numbers and the hospital desk ---- */
-const manilaDay=(plus=0)=>new Date(Date.now()+8*3600e3+plus*86400e3).toISOString().slice(0,10);
-const dayLabel=d=>{const t=new Date(d+'T00:00:00Z');return (d===manilaDay()?'Today, ':d===manilaDay(1)?'Tomorrow, ':'')+t.toLocaleDateString('en-PH',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})};
-// Codex #106: a retry after a lost response must reuse the same key, so the server returns the number it already issued.
-// A key lives until its request is answered (success or a server refusal), per action, clinic and day.
-async function issueOnce(kind,clinicId,date,send){
-  const k=kind+'|'+clinicId+'|'+date;if(!pendingKeys.has(k))pendingKeys.set(k,crypto.randomUUID());
-  try{const r=await send(pendingKeys.get(k));pendingKeys.delete(k);return r}
-  catch(e){if(e&&e.status)pendingKeys.delete(k);throw e}   // a server answer settles it; a network failure keeps the key
-}   // the clinic the desk is looking at; kept across refreshes for the same person only
 function queueNotice(text){$('queue-notice').replaceChildren(el('span',text))}
 async function loadQueue(ctx,quiet=false){
   const r=ctx.role;
@@ -1624,7 +1015,6 @@ const REPORT_OPD=[['issued','Numbers issued'],['issued_app','Numbers taken in th
 const shownCount=v=>v===null||v===undefined?'—':v==='hidden'?'Hidden':String(v);
 const shownPct=v=>v===null||v===undefined?'Not shown (would reveal a small count)':v+'%';
 const atManila=iso=>{const m=manila(Date.parse(iso)/1000);return m.d+' '+m.mo+' '+m.y+' '+m.hm};
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function reportTable(caption,head,rows,data=[]){   // data: columns that hold API text (names), never translated (§21)
   const wrap=el('div','');wrap.className='report-table';wrap.setAttribute('role','region');wrap.setAttribute('aria-label',caption);wrap.setAttribute('tabindex','0');
   const t=el('table',''),cap=el('caption',caption),thead=el('thead',''),tr=el('tr',''),tbody=el('tbody','');
@@ -1902,22 +1292,7 @@ const leaveHome=()=>{if(homeOpen){homeOpen=false;showWho()}};
 $('nav-find').onclick=$('tab-find').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'directory-section':'directory-section')};
 $('nav-bookings').onclick=$('tab-bookings').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'roster-section':'bookings-section')};
 $('tab-account').onclick=()=>{leaveHome();if(demoPersonas){toApp('persona');if($('persona').focus)$('persona').focus()}else{$('acct-panel').open=true;toApp('acct-panel');if($('acct-login').focus)$('acct-login').focus()}};
-// N16 dark mode: follows the device until the person chooses; the choice is kept on this device only.
-const root=typeof document!=='undefined'&&document.documentElement;
-const store=(()=>{try{return typeof localStorage!=='undefined'?localStorage:null}catch(e){return null}})();
-function setTheme(t){
-  if(!root||!root.setAttribute)return;
-  root.setAttribute('data-theme',t);
-  $('theme').setAttribute('aria-pressed',String(t==='dark'));$('theme').setAttribute('aria-label',t==='dark'?'Switch to light mode':'Switch to dark mode');
-}
-(()=>{let t=null;try{t=store&&store.getItem('th-theme')}catch(e){}
-  if(!t)t=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';setTheme(t)})();
-// §21 Language (G4): the Filipino table loads beside the app from the site root (both doors). English needs nothing
-// from it; if it fails to load, the language control stays hidden and the page stays in English.
-if(loc&&typeof document!=='undefined'&&document.head&&document.createElement){const s=document.createElement('script');s.src=siteRoot(loc.pathname)+'i18n_fil.js';document.head.append(s)}
-// Emergency panel: Escape closes it and returns focus to its button. It sends nothing (SERVICE_PROTOCOLS.md §3.1).
-$('emergency').onkeydown=e=>{if(e.key==='Escape'&&$('emergency').open){$('emergency').open=false;$('emergency-open').focus&&$('emergency-open').focus()}};
-$('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data-theme')==='dark'?'light':'dark';setTheme(t);try{store&&store.setItem('th-theme',t)}catch(e){}};
+initTheme();loadLanguage();initEmergency();   // N16 theme, §21 Filipino table, emergency panel (app/ui/core.js)
 
 async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap

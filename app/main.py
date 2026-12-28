@@ -134,13 +134,19 @@ def init():
             migrate_confirm_mode(s)
             migrate_attendance(s); migrate_clinic_requirements(s)
             migrate_slots(s)
-            for row in [('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]:
+            seeds=[('north','Demo North Medical Center','Quezon City'),('central','Demo Central Hospital','Manila'),('east','Demo East Health Center','Pasig')]
+            # Hospitals are ensured on every start, not seeded once (DA-298): no route removes a hospital (§20.1), and the seed
+            # accounts below point at all three, so an older database holding only some of them gets the rest.
+            for row in seeds:
                 if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
                     s.execute("UPDATE hospitals SET booking_mode='request' WHERE id='central'")   # §6a demo: both modes visible
             migrate_accounts(s)   # §2.8: after the hospitals, which staff and admin accounts belong to
             migrate_hospital_onboarding(s)   # §20: after the seed hospitals, so they count as set up
             now=time.time()
-            for row in [('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]:
+            seeds=[('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]
+            # DA-298: the seed doctors' listings come only from these slots (migrate_physicians, migrate_affiliations), so a
+            # seed doctor that Remove deleted (with its unbooked slots) stays deleted once the slots are seeded only once.
+            for row in (seeds if seed_due(s,"slots","slots",[r[0] for r in seeds]) else []):
                 cur=s.execute("INSERT OR IGNORE INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated) VALUES(?,?,?,?,?,?,?,?)",row)
                 if cur.rowcount==1: seed_start(s,row[0],row[4])   # #44: only when the seed row is created
             migrate_physicians(s)
@@ -152,10 +158,22 @@ def init():
             migrate_schedules(s)   # §9.7–9.8 (G9): templates, withdrawn times, cancelled days
             migrate_hosted(s)   # §17: job runs and the channel log
             migrate_queue_cancel(s)   # §15.2 (DA-242): cancelled clinic days, after the outbox gained 'hospital_cancel'
-            for row in SEED_CLINICS:   # §15: sample OPD clinics, created once
+            migrate_listing(s)   # §22 (TH-D8-L4a): hospital profile, services, and archived doctors and clinics
+            for row in (SEED_CLINICS if seed_due(s,"clinics","opd_clinics",[r[0] for r in SEED_CLINICS]) else []):   # §15: sample OPD clinics, once (DA-298)
                 s.execute("INSERT OR IGNORE INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
                           "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,'seed',?,'seed')",row+(now,now))
     finally: c.close()
+def seed_due(c,name,table,ids):
+    """DA-298 (Codex P2 on #142): True only the first time this seed meets this database, then never again, so a seed row
+    that an admin removed (§22.4) is not put back by the next request's init(). The run is recorded in app_meta as
+    `seed:<name>` = SEED_VERSION. A database made before the marker that already holds any of the seed's rows is marked
+    without reseeding."""
+    key="seed:"+name
+    if c.execute("SELECT 1 FROM app_meta WHERE key=?",(key,)).fetchone(): return False
+    c.execute("INSERT INTO app_meta(key,value) VALUES(?,?)",(key,SEED_VERSION))
+    marks=",".join("?"*len(ids))
+    return c.execute(f"SELECT 1 FROM {table} WHERE id IN ({marks})",ids).fetchone() is None
+SEED_VERSION="1"
 def physician_id(name):
     """Contract §7.4: 'phy-' + lower-case name, runs of non-alphanumerics -> '-'."""
     return "phy-"+re.sub(r"[^a-z0-9]+","-",(name or "").lower()).strip("-")
@@ -982,11 +1000,12 @@ def check_specialty(spec):
     if spec not in SPECIALTIES: fail(422,"Specialty must be one of GET /specialties")
     return spec
 def roster_row(c,tenant,pid):
-    r=c.execute("""SELECT a.physician_id id,p.name,a.specialty,a.active,a.updated,a.bio,a.languages,a.clinic_hours FROM affiliations a
+    r=c.execute("""SELECT a.physician_id id,p.name,a.specialty,a.active,a.archived,a.updated,a.bio,a.languages,a.clinic_hours FROM affiliations a
                    JOIN physicians p ON p.id=a.physician_id WHERE a.hospital_id=? AND a.physician_id=?""",(tenant,pid)).fetchone()
     if not r: return None
     slots_total=c.execute("SELECT count(*) FROM slots WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()[0]
-    return {"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),"updated_epoch":r["updated"],
+    return {"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"]),
+            "archived":r["archived"] is not None,"updated_epoch":r["updated"],   # §22.4: removed, history kept
             "slots_total":slots_total,"upcoming_bookings":active_bookings(c,tenant,pid),**profile_of(r)}
 def active_bookings(c,tenant,pid):
     """Holds and upcoming confirmed appointments for this doctor. An attended (past) appointment no longer blocks the
@@ -1086,16 +1105,20 @@ def admin_deactivate(pid:str=DoctorId,id=Depends(identity)):
         row=own_entry(c,tenant,pid)
         if not row["active"]: return row
         if active_bookings(c,tenant,pid): fail(409,"Doctor has active bookings")
-        c.execute("UPDATE affiliations SET active=0,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(time.time(),actor,tenant,pid))
+        stop_listing(c,actor,tenant,pid,row["name"])
         audit(c,actor,"physician_deactivate",f"{tenant}:{pid}")
-        # §12.7: close every waiting entry for this doctor here, with one message each.
-        hosp=c.execute("SELECT name FROM hospitals WHERE id=?",(tenant,)).fetchone()["name"]
-        for w in c.execute("SELECT id,patient_id FROM waitlist WHERE hospital_id=? AND physician_id=? AND state='waiting'",(tenant,pid)).fetchall():
-            c.execute("UPDATE waitlist SET state='closed',updated=? WHERE id=?",(time.time(),w["id"]))
-            simulate_message(c,w["patient_id"],"waitlist_closed",f"closed:{w['id']}",
-                             f"{row['name']} is no longer taking bookings at {hosp}; you were removed from the waitlist.",entry=w["id"])
-            audit(c,"system","waitlist_closed",w["id"])
         return roster_row(c,tenant,pid)
+def stop_listing(c,actor,tenant,pid,name,archived=None):
+    """§10.6 deactivate and §22.4 archive alike: the listing leaves every patient route, and every waiting entry for this
+    doctor here is closed with one message each (§12.7). `archived` (an epoch) also marks it removed, history kept."""
+    c.execute("UPDATE affiliations SET active=0,archived=COALESCE(?,archived),updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",
+              (archived,time.time(),actor,tenant,pid))
+    hosp=c.execute("SELECT name FROM hospitals WHERE id=?",(tenant,)).fetchone()["name"]
+    for w in c.execute("SELECT id,patient_id FROM waitlist WHERE hospital_id=? AND physician_id=? AND state='waiting'",(tenant,pid)).fetchall():
+        c.execute("UPDATE waitlist SET state='closed',updated=? WHERE id=?",(time.time(),w["id"]))
+        simulate_message(c,w["patient_id"],"waitlist_closed",f"closed:{w['id']}",
+                         f"{name} is no longer taking bookings at {hosp}; you were removed from the waitlist.",entry=w["id"])
+        audit(c,"system","waitlist_closed",w["id"])
 @app.post("/admin/physicians/{pid}/reactivate")
 def admin_reactivate(pid:str=DoctorId,id=Depends(identity)):
     actor,tenant=admin_only(id); init()
@@ -1103,8 +1126,9 @@ def admin_reactivate(pid:str=DoctorId,id=Depends(identity)):
         row=own_entry(c,tenant,pid)
         if row["active"]: return row
         if duplicate(c,tenant,row["name"],row["specialty"],exclude=pid): fail(409,"Doctor already listed")
-        # §10.6: listing returns, slot freshness does not; staff must still verify each slot.
-        c.execute("UPDATE affiliations SET active=1,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(time.time(),actor,tenant,pid))
+        # §10.6: listing returns, slot freshness does not; staff must still verify each slot. §22.4: an archived (removed)
+        # doctor comes back the same way, and is no longer archived.
+        c.execute("UPDATE affiliations SET active=1,archived=NULL,updated=?,updated_by=? WHERE hospital_id=? AND physician_id=?",(time.time(),actor,tenant,pid))
         audit(c,actor,"physician_reactivate",f"{tenant}:{pid}")
         for r in c.execute("SELECT id FROM slots WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchall(): time_opened(c,r["id"])
         return roster_row(c,tenant,pid)
@@ -2262,6 +2286,16 @@ def jobs_status(id=Depends(identity)):
 I18N_FIL=Path(__file__).with_name("i18n_fil.js")
 @app.get("/i18n_fil.js")
 def i18n_fil(): return Response(I18N_FIL.read_text(encoding="utf-8"),media_type="text/javascript; charset=utf-8")
+# ---- ADR-0004 D1 (TH-D8-L1): the shared front-end modules every app entry loads (contract §3 `GET /ui/{name}`). Static
+# code with no data. Only a file directly in app/ui/ with a plain .js or .css name is served: no path, no other folder.
+UI_DIR=Path(__file__).with_name("ui")
+UI_TYPES={"js":"text/javascript; charset=utf-8","css":"text/css; charset=utf-8"}
+@app.get("/ui/{name}")
+def ui_file(name:str):
+    m=re.fullmatch(r"[a-z0-9_]+\.(js|css)",name)
+    f=UI_DIR/name
+    if not m or not f.is_file(): fail(404,"Not Found")
+    return Response(f.read_text(encoding="utf-8"),media_type=UI_TYPES[m.group(1)])
 # ---- §20 Hospital onboarding (G12): an operator script adds a hospital; its admin sees what is left to set up ----
 # There is deliberately no web route that creates a hospital (least privilege): the owner runs scripts/add_hospital.py.
 # §15's clinic body and rules live here (moved from §15) so that §20's admin add and §15's desk edit share them.
@@ -2310,7 +2344,7 @@ def setup_checklist(c,tenant):
     doctors=c.execute("SELECT count(*) FROM affiliations WHERE hospital_id=? AND active=1",(tenant,)).fetchone()[0]
     times=c.execute("SELECT count(*) FROM slots s JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=s.physician_id "
                     "WHERE s.hospital_id=? AND a.active=1 AND s.withdrawn IS NULL AND s.starts_at IS NOT NULL AND "+upcoming_sql("s.starts_at"),(tenant,time.time())).fetchone()[0]
-    clinics=c.execute("SELECT * FROM opd_clinics WHERE hospital_id=?",(tenant,)).fetchall()
+    clinics=c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? AND archived IS NULL",(tenant,)).fetchall()   # §22.4
     # §19 (G10): an enabled doctor account linked to an active doctor on this roster. Optional (lead's call on #120).
     doctor_logins=c.execute("SELECT count(*) FROM doctor_accounts d JOIN accounts u ON u.id=d.account_id JOIN affiliations a ON "
                             "a.hospital_id=d.hospital_id AND a.physician_id=d.physician_id WHERE d.hospital_id=? AND u.disabled=0 AND a.active=1",
@@ -2347,8 +2381,9 @@ def admin_add_clinic(body:ClinicIn,id=Depends(identity)):
     actor,tenant=admin_only(id); init()
     name,days=check_clinic(body)
     with booking_operation() as c:
-        if any(" ".join(r["name"].split()).lower()==name.lower() for r in c.execute("SELECT name FROM opd_clinics WHERE hospital_id=?",(tenant,))):
-            fail(409,"This hospital already has a clinic with this name")
+        for r in c.execute("SELECT name,archived FROM opd_clinics WHERE hospital_id=?",(tenant,)):
+            if " ".join(r["name"].split()).lower()==name.lower():
+                fail(409,"A removed clinic has this name: reactivate it instead" if r["archived"] is not None else "This hospital already has a clinic with this name")
         cid=f"opd-{tenant}-{secrets.token_hex(4)}"; now=time.time(); req_text=body.requirements.strip()
         c.execute("INSERT INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
                   "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -2451,6 +2486,7 @@ def issue_ticket(c,cl,day,source,patient,issued_by,idem):
     audit(c,issued_by,"ticket_"+source,tid)
     return c.execute("SELECT * FROM queue_tickets WHERE id=?",(tid,)).fetchone()
 def check_day_for_numbers(c,cl,day):
+    if cl["archived"] is not None: fail(409,"This clinic was removed by the hospital and gives no numbers")   # §22.4: app and walk-in
     if not clinic_runs(cl,day): fail(409,"Clinic does not run on this day")
     if day<manila_today(): fail(409,"This day has passed")
     if clinic_day_cancelled(c,cl["id"],day.isoformat()): fail(409,"This clinic day was cancelled by the hospital")
@@ -2468,13 +2504,16 @@ def list_clinics(hospital_id:str=PathParam(min_length=1,max_length=40),date:str|
     init(); day=parse_day(date) if date else manila_today()
     with tx() as c:
         if not c.execute("SELECT 1 FROM hospitals WHERE id=?",(hospital_id,)).fetchone(): fail(404,"Hospital not found")
-        return [clinic_view(c,cl,day) for cl in c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? ORDER BY name,id",(hospital_id,)).fetchall()]
+        # §22.4: an archived (removed) clinic is not listed; its history stays.
+        return [clinic_view(c,cl,day) for cl in c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? AND archived IS NULL ORDER BY name,id",(hospital_id,)).fetchall()]
 @app.get("/queue/board")
 def queue_board(clinic_id:str=Query(min_length=1,max_length=80),date:str|None=Query(None,max_length=10),id=Depends(identity)):
     """§15 public board: numbers only. No identity and no per-person counts."""
     init(); day=parse_day(date) if date else manila_today()
     with tx() as c:
-        cl=get_clinic(c,clinic_id); v=clinic_view(c,cl,day)
+        cl=get_clinic(c,clinic_id)
+        if cl["archived"] is not None: fail(404,"Clinic not found")   # §22.4: a removed clinic has no public board
+        v=clinic_view(c,cl,day)
         return {"clinic_id":cl["id"],"date":day.isoformat(),"now_serving":now_serving(c,cl["id"],day.isoformat()),"full":v["full"]}
 @app.post("/queue/tickets",status_code=201)
 def take_ticket(body:TicketIn,response:Response,id=Depends(identity)):
@@ -2662,3 +2701,271 @@ def cancel_clinic_day(body:CancelDayIn,clinic_id:str=ClinicId,id=Depends(identit
         kept=c.execute("SELECT COUNT(*) FROM queue_tickets WHERE clinic_id=? AND day=? AND state IN ('done','no_show')",(cl["id"],d)).fetchone()[0]
         return {"clinic_id":cl["id"],"date":d,"reason_code":reason,"dry_run":body.dry_run,"already_cancelled":prior is not None,
                 "numbers_cancelled":app_n+walk_n,"patients_told":app_n,"walk_ins_to_tell":walk_n,"numbers_kept":kept}
+
+# ---- §22 Hospital profile and services; Remove (delete or archive) for doctors, services and OPD clinics (TH-D8-L4a) ----
+# ADR-0004 D5 and D6. The hospital admin, own hospital only, edits the hospital's public description and lists its services.
+# The name, city and kind stay operator-set (§20.1). Everything here is the hospital's own words, shown as "Listed by the
+# hospital, not verified", under the §10.8 claims rule. A service has no price, coverage or availability field and is never
+# bookable (bookable services are R2-S-A). Nothing here holds or returns patient data (§2.7).
+PROFILE_FIELDS={"description":600,"address":300,"contact_phone":40,"visiting_hours":200}   # field -> max length
+OPERATOR_FIELDS=("name","city","kind","id")   # §20.1: what defines which hospital a listing is
+SERVICE_FIELDS={"name":80,"description":400,"where_and_hours":200,"how_to_avail":400}
+LISTING_NOTE="Listed by the hospital, not verified"
+# §22.2: words that state a price, a fee or coverage (unknown stays unknown, AGENTS.md §3), or promise availability or a
+# booking (the only open times are the published appointment times, §9). Ordinary directions and hours stay allowed:
+# "Ground floor, Mon-Sat 07:00-17:00", "Bring your doctor's request".
+PRICE_WORDS=re.compile(r"₱|\bphp\b|\bpesos?\b|\bpric(?:e[sd]?|ing)\b|\bfees?\b|\bcosts?\b|\bfree of charge\b|\bdiscount(?:s|ed)?\b|"
+                       r"\bhmos?\b|\bphilhealth\b|\binsurance\b|\bcoverage\b|\bcovered\b|(?<![A-Za-z])P ?\d{2,}",re.I)
+AVAILABILITY_WORDS=re.compile(r"\b(?:available|availability|vacanc(?:y|ies)|vacant|slots?|no (?:wait(?:ing)?|queues?|lines?)|same[- ]day|"
+                              r"walk[- ]ins? (?:are )?welcome|book(?:ing)? (?:now|online|here|today)|bookable)\b",re.I)
+PHONE_TEXT=re.compile(r"^[0-9+()./ -]{7,40}$")
+def listing_text(field,value,limit):
+    """One rule for every hospital-written listing text (§22.2): spaces collapsed, then the claims, price and availability
+    words refused. Returns the cleaned text ('' clears a field)."""
+    v=" ".join((value or "").split())
+    if len(v)>limit: fail(422,f"{field} is at most {limit} characters")
+    if CLAIM_WORDS.search(v): fail(422,"Listing text cannot claim verification, credentials or rankings")
+    if PRICE_WORDS.search(v): fail(422,"Listing text cannot state prices, fees or HMO coverage: TrenovaHealth cannot check them")
+    if AVAILABILITY_WORDS.search(v): fail(422,"Listing text cannot promise availability or bookings: only published appointment times are open")
+    return v
+def migrate_listing(c):
+    """§22, idempotent: the hospital's profile columns, the services table, and `archived` on roster entries and clinics.
+    Sample services for the seeded demo hospitals are written once and say they are sample text."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(hospitals)")}
+    for col in PROFILE_FIELDS:
+        if col not in cols: c.execute(f"ALTER TABLE hospitals ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    if "profile_updated" not in cols: c.execute("ALTER TABLE hospitals ADD COLUMN profile_updated REAL")
+    if "profile_updated_by" not in cols: c.execute("ALTER TABLE hospitals ADD COLUMN profile_updated_by TEXT")
+    for table in ("affiliations","opd_clinics"):   # NULL = listed; else when the admin removed it, history kept (§22.4)
+        if "archived" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}: c.execute(f"ALTER TABLE {table} ADD COLUMN archived REAL")
+    c.execute("""CREATE TABLE IF NOT EXISTS hospital_services(id TEXT PRIMARY KEY, hospital_id TEXT NOT NULL REFERENCES hospitals(id),
+        name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', where_and_hours TEXT NOT NULL DEFAULT '', how_to_avail TEXT NOT NULL DEFAULT '',
+        created REAL NOT NULL, created_by TEXT NOT NULL, updated REAL NOT NULL, updated_by TEXT NOT NULL)""")
+    c.execute("CREATE INDEX IF NOT EXISTS services_hospital ON hospital_services(hospital_id)")
+    if not seed_due(c,"services","hospital_services",[r[0] for r in SEED_SERVICES]): return
+    now=time.time()
+    for sid,hid,name,desc,where,how in SEED_SERVICES:
+        if c.execute("SELECT 1 FROM hospitals WHERE id=?",(hid,)).fetchone():
+            c.execute("INSERT OR IGNORE INTO hospital_services VALUES(?,?,?,?,?,?,?,'seed',?,'seed')",(sid,hid,name,desc,where,how,now,now))
+SEED_SERVICES=[   # synthetic and plainly sample text; no real hospital, price or promise
+  ("svc-north-lab","north","Laboratory (sample)","Sample service for this demo: blood and urine tests that your doctor requests.",
+   "Sample: ground floor, Mon to Sat 07:00 to 15:00","Sample: bring your doctor's request form to the laboratory window."),
+  ("svc-central-xray","central","X-ray (sample)","Sample service for this demo: chest and bone X-rays that your doctor requests.",
+   "Sample: second floor, Mon to Fri 08:00 to 16:00",""),
+]
+def hospital_profile_view(h):
+    """The public profile (§22.1): fixed keys, the hospital's own words. Who edited it stays internal (the audit row)."""
+    return {"hospital_id":h["id"],"name":h["name"],"city":h["city"],"kind":h["kind"],
+            **{k:h[k] for k in PROFILE_FIELDS},"profile_updated_epoch":h["profile_updated"],"listing_note":LISTING_NOTE}
+SERVICE_VIEW_FIELDS=("id","name","description","where_and_hours","how_to_avail","updated_epoch","bookable")
+def service_view(r):
+    return {"id":r["id"],"name":r["name"],"description":r["description"],"where_and_hours":r["where_and_hours"],
+            "how_to_avail":r["how_to_avail"],"updated_epoch":r["updated"],"bookable":False}   # §22.3: never bookable (R2-S-A)
+def own_services(c,tenant):
+    return [service_view(r) for r in c.execute("SELECT * FROM hospital_services WHERE hospital_id=? ORDER BY name COLLATE NOCASE,id",(tenant,))]
+def own_service(c,tenant,sid):
+    r=c.execute("SELECT * FROM hospital_services WHERE id=? AND hospital_id=?",(sid,tenant)).fetchone()
+    if not r: fail(404,"Service not found")   # another hospital's service reads as missing (A11)
+    return r
+@app.get("/hospitals/{hospital_id}/profile")
+def hospital_profile(hospital_id:str=PathParam(min_length=1,max_length=80),id=Depends(identity)):
+    """§22.1: the hospital page for patients: the profile and its services, public fields only, no patient data."""
+    init()
+    with tx() as c:
+        h=c.execute("SELECT * FROM hospitals WHERE id=?",(hospital_id,)).fetchone()
+        if not h: fail(404,"Hospital not found")
+        return {**hospital_profile_view(h),"services":own_services(c,hospital_id)}
+class ProfilePatch(BaseModel):
+    model_config=ConfigDict(extra="allow")   # so name, city and kind get their own answer (§22.1); other keys are refused below
+    description:str|None=Field(None,max_length=600)
+    address:str|None=Field(None,max_length=300)
+    contact_phone:str|None=Field(None,max_length=40)
+    visiting_hours:str|None=Field(None,max_length=200)
+@app.get("/admin/hospital")
+def admin_hospital(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c: return hospital_profile_view(c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone())
+@app.patch("/admin/hospital")
+def admin_hospital_update(body:ProfilePatch,id=Depends(identity)):
+    """§22.1: the admin edits the description, address, public contact number and visiting hours of their own hospital."""
+    actor,tenant=admin_only(id)
+    extra=set(body.model_extra or {})
+    if extra & set(OPERATOR_FIELDS): fail(422,"The hospital's name, city and kind are set by the TrenovaHealth operator, not here")
+    if extra: fail(422,"Unknown field: "+", ".join(sorted(extra)))
+    new={k:listing_text(k,v,PROFILE_FIELDS[k]) for k,v in body.model_dump(exclude_unset=True).items() if k in PROFILE_FIELDS and v is not None}
+    if not new: fail(422,"Nothing to change")
+    phone=new.get("contact_phone")
+    if phone and (not PHONE_TEXT.match(phone) or sum(ch.isdigit() for ch in phone)<7):
+        fail(422,"contact_phone: digits, spaces and + ( ) - . / only, with at least 7 digits")
+    init()
+    with booking_operation() as c:
+        h=c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone()
+        if any(h[k]!=v for k,v in new.items()):   # an unchanged value is a no-op, with no audit row
+            c.execute("UPDATE hospitals SET "+",".join(f"{k}=?" for k in new)+",profile_updated=?,profile_updated_by=? WHERE id=?",
+                      (*new.values(),time.time(),actor,tenant))
+            audit(c,actor,"hospital_profile_update","hospital:"+tenant)
+        return hospital_profile_view(c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone())
+class ServiceIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")   # no price, coverage, availability, slot or patient field can be sent (§22.3)
+    name:str=Field(min_length=1,max_length=80)
+    description:str=Field(default="",max_length=400)
+    where_and_hours:str=Field(default="",max_length=200)
+    how_to_avail:str=Field(default="",max_length=400)
+class ServicePatch(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str|None=Field(None,min_length=1,max_length=80)
+    description:str|None=Field(None,max_length=400)
+    where_and_hours:str|None=Field(None,max_length=200)
+    how_to_avail:str|None=Field(None,max_length=400)
+def clean_service(fields):
+    out={k:listing_text(k,v,SERVICE_FIELDS[k]) for k,v in fields.items() if v is not None}
+    if "name" in out and not out["name"]: fail(422,"Name is required")
+    return out
+def service_name_taken(c,tenant,name,exclude=None):
+    return any(r["id"]!=exclude and " ".join(r["name"].split()).lower()==name.lower()
+               for r in c.execute("SELECT id,name FROM hospital_services WHERE hospital_id=?",(tenant,)))
+ServiceId=PathParam(min_length=1,max_length=80)
+@app.get("/admin/services")
+def admin_services(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c: return own_services(c,tenant)
+@app.post("/admin/services",status_code=201)
+def admin_add_service(body:ServiceIn,id=Depends(identity)):
+    actor,tenant=admin_only(id); new=clean_service(body.model_dump()); init()
+    with booking_operation() as c:
+        if service_name_taken(c,tenant,new["name"]): fail(409,"This hospital already lists a service with this name")
+        sid=f"svc-{tenant}-{secrets.token_hex(4)}"; now=time.time()
+        c.execute("INSERT INTO hospital_services(id,hospital_id,name,description,where_and_hours,how_to_avail,created,created_by,updated,updated_by) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?)",(sid,tenant,new["name"],new["description"],new["where_and_hours"],new["how_to_avail"],now,actor,now,actor))
+        audit(c,actor,"service_add",f"{tenant}:{sid}")
+        return service_view(own_service(c,tenant,sid))
+@app.patch("/admin/services/{sid}")
+def admin_update_service(body:ServicePatch,sid:str=ServiceId,id=Depends(identity)):
+    actor,tenant=admin_only(id); new=clean_service(body.model_dump(exclude_unset=True)); init()
+    if not new: fail(422,"Nothing to change")
+    with booking_operation() as c:
+        r=own_service(c,tenant,sid)
+        if "name" in new and service_name_taken(c,tenant,new["name"],exclude=sid): fail(409,"This hospital already lists a service with this name")
+        if any(r[k]!=v for k,v in new.items()):
+            c.execute("UPDATE hospital_services SET "+",".join(f"{k}=?" for k in new)+",updated=?,updated_by=? WHERE id=?",(*new.values(),time.time(),actor,sid))
+            audit(c,actor,"service_update",f"{tenant}:{sid}")
+        return service_view(own_service(c,tenant,sid))
+# ---- §22.4 Remove: delete only when nothing refers to it, otherwise archive (ADR-0004 D5) ----
+# THE rule: removal() names every reason a row must be kept. No reason -> the row is deleted; any reason -> it is archived
+# (hidden from patients, kept with its history, reactivatable). Audit rows are append-only and never deleted, so earlier
+# rows that name the id stay. Reasons are codes and fixed words, never counts: a count by doctor of saved doctors or
+# waitlist entries is health information (directive #11), and small booking counts are suppressed in reports (§18).
+KEEP_REASONS={
+    "patient_records":"patients' bookings, visits, waitlist entries or saved doctors refer to it",
+    "doctor_account":"a doctor account is linked to it",
+    "secretary_assignment":"a secretary is assigned to it",
+    "queue_numbers":"OPD numbers were issued for it",
+    "other_records":"other records refer to it",
+}
+def doctor_keep_reasons(c,tenant,pid):
+    """§22.4: why one hospital's roster entry must be kept. Patient-side records are one reason, so the answer never says
+    whether a patient saved or waits for this doctor (directive #11)."""
+    why=[]
+    patient=c.execute("SELECT EXISTS(SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.hospital_id=? AND "
+                      "(s.physician_id=? OR b.appt_physician_id=?)) OR EXISTS(SELECT 1 FROM waitlist WHERE hospital_id=? AND physician_id=?) "
+                      "OR EXISTS(SELECT 1 FROM favourites WHERE hospital_id=? AND physician_id=?)",(tenant,pid,pid,tenant,pid,tenant,pid)).fetchone()[0]
+    if patient: why.append("patient_records")
+    if c.execute("SELECT 1 FROM doctor_accounts WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone(): why.append("doctor_account")
+    if c.execute("SELECT 1 FROM secretary_doctors WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone(): why.append("secretary_assignment")
+    return why
+def clinic_keep_reasons(c,cid):
+    return ["queue_numbers"] if c.execute("SELECT 1 FROM queue_tickets WHERE clinic_id=?",(cid,)).fetchone() else []
+def delete_doctor_rows(c,tenant,pid):
+    """Hard delete of an unreferenced roster entry: its never-booked times, template and cancelled days at this hospital,
+    the entry, and the shared doctor record when no hospital and no row anywhere still points at it."""
+    for t in ("slots","schedule_templates","cancelled_days"):
+        c.execute(f"DELETE FROM {t} WHERE hospital_id=? AND physician_id=?",(tenant,pid))
+    c.execute("DELETE FROM affiliations WHERE hospital_id=? AND physician_id=?",(tenant,pid))
+    # Another hospital's listing keeps the shared record. Otherwise it goes too; a row anywhere that still points at it
+    # (a table the reasons do not know) fails the foreign key, and removal() archives instead (fail closed).
+    if not c.execute("SELECT 1 FROM affiliations WHERE physician_id=?",(pid,)).fetchone():
+        c.execute("DELETE FROM physicians WHERE id=?",(pid,))
+def delete_clinic_rows(c,cid):
+    for t in ("queue_closed","queue_cancelled_days"): c.execute(f"DELETE FROM {t} WHERE clinic_id=?",(cid,))
+    c.execute("DELETE FROM opd_clinics WHERE id=?",(cid,))
+def removal(c,reasons,delete,archive):
+    """THE delete-or-archive decision (§22.4), for every entity. A foreign key the reasons did not foresee (a table added
+    later) refuses the delete; that is caught here and the row is archived instead, so the rule fails closed."""
+    why=list(reasons)
+    if not why:
+        c.execute("SAVEPOINT removal")
+        try:
+            delete()
+        except sqlite3.IntegrityError:
+            c.execute("ROLLBACK TO SAVEPOINT removal"); why=["other_records"]
+        c.execute("RELEASE SAVEPOINT removal")
+    if why: archive()
+    return removal_answer(why)
+def removal_answer(why):
+    """The answer in codes and in words (the screen repeats the words), e.g. "Kept, with its history, ... because ..."."""
+    words=("Deleted: nothing refers to it." if not why else
+           "Kept, with its history, and hidden from patients, because "+"; ".join(KEEP_REASONS[w] for w in why)+". You can reactivate it.")
+    return {"result":"archived" if why else "deleted","kept_because":list(why),"message":words}
+@app.delete("/admin/physicians/{pid}")
+def admin_remove_doctor(pid:str=DoctorId,id=Depends(identity)):
+    """§22.4: Remove a doctor from the roster. 409 while an active booking exists (§10.6), as deactivate."""
+    actor,tenant=admin_only(id); init()
+    with booking_operation() as c:
+        row=own_entry(c,tenant,pid)
+        if active_bookings(c,tenant,pid): fail(409,"Doctor has active bookings")
+        why=doctor_keep_reasons(c,tenant,pid)
+        if row["archived"] and why: return {**removal_answer(why),"item":row}   # already archived: a no-op, no audit row
+        def archive():
+            stop_listing(c,actor,tenant,pid,row["name"],archived=time.time()); audit(c,actor,"physician_archive",f"{tenant}:{pid}")
+        def delete():
+            delete_doctor_rows(c,tenant,pid); audit(c,actor,"physician_delete",f"{tenant}:{pid}")
+        return {**removal(c,why,delete,archive),"item":roster_row(c,tenant,pid)}
+@app.delete("/admin/services/{sid}")
+def admin_remove_service(sid:str=ServiceId,id=Depends(identity)):
+    """§22.4: nothing refers to a service (it is not bookable), so Remove deletes it; the audit rows stay."""
+    actor,tenant=admin_only(id); init()
+    with booking_operation() as c:
+        own_service(c,tenant,sid)
+        def delete():
+            c.execute("DELETE FROM hospital_services WHERE id=?",(sid,)); audit(c,actor,"service_delete",f"{tenant}:{sid}")
+        def archive(): fail(409,"This service cannot be removed now")   # fail closed; a service has no referrer today
+        return {**removal(c,[],delete,archive),"item":None}
+def admin_clinic_view(c,cl):
+    return {**clinic_view(c,cl,manila_today()),"archived":cl["archived"] is not None}
+@app.get("/admin/clinics")
+def admin_clinics(id=Depends(identity)):
+    """§22.4: the admin's own clinics, including removed (archived) ones, so a removed clinic can be reactivated."""
+    actor,tenant=admin_only(id); init()
+    with tx() as c:
+        return [admin_clinic_view(c,cl) for cl in c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? ORDER BY archived IS NOT NULL,name,id",(tenant,))]
+def admin_clinic(c,tenant,cid):
+    cl=c.execute("SELECT * FROM opd_clinics WHERE id=? AND hospital_id=?",(cid,tenant)).fetchone()
+    if not cl: fail(404,"Clinic not found")   # another hospital's clinic reads as missing (A11)
+    return cl
+@app.delete("/admin/clinics/{clinic_id}")
+def admin_remove_clinic(clinic_id:str=ClinicId,id=Depends(identity)):
+    """§22.4: Remove an OPD clinic. 409 while a number is still waiting or called today or later: those holders would be
+    stranded (the desk finishes them or cancels the day first, §15.2)."""
+    actor,tenant=admin_only(id); init(); cid=clinic_id
+    with booking_operation() as c:
+        cl=admin_clinic(c,tenant,cid)
+        if c.execute("SELECT 1 FROM queue_tickets WHERE clinic_id=? AND state IN ('waiting','called') AND day>=?",(cid,manila_today().isoformat())).fetchone():
+            fail(409,"Clinic has numbers still waiting or called: finish them or cancel the clinic day first")
+        why=clinic_keep_reasons(c,cid)
+        if cl["archived"] is not None and why: return {**removal_answer(why),"item":admin_clinic_view(c,cl)}   # a no-op, no audit row
+        def archive():
+            c.execute("UPDATE opd_clinics SET archived=? WHERE id=?",(time.time(),cid)); audit(c,actor,"clinic_archive",cid)
+        def delete():
+            delete_clinic_rows(c,cid); audit(c,actor,"clinic_delete",cid)
+        out=removal(c,why,delete,archive)
+        left=c.execute("SELECT * FROM opd_clinics WHERE id=?",(cid,)).fetchone()
+        return {**out,"item":admin_clinic_view(c,left) if left else None}
+@app.post("/admin/clinics/{clinic_id}/reactivate")
+def admin_reactivate_clinic(clinic_id:str=ClinicId,id=Depends(identity)):
+    """§22.4: a removed (archived) clinic is listed again; already listed is a no-op with no audit row."""
+    actor,tenant=admin_only(id); init(); cid=clinic_id
+    with booking_operation() as c:
+        cl=admin_clinic(c,tenant,cid)
+        if cl["archived"] is not None:
+            c.execute("UPDATE opd_clinics SET archived=NULL WHERE id=?",(cid,)); audit(c,actor,"clinic_reactivate",cid)
+        return admin_clinic_view(c,admin_clinic(c,tenant,cid))

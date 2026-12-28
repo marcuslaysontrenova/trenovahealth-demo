@@ -1,6 +1,7 @@
 {
-  "build": "545d3d5",
-  "built_at": "2026-12-28T14:13:19Z",
+  "build": "3e9a5a0",
+  "build_order": 1798472142,
+  "built_at": "2026-12-28T15:35:43Z",
   "pyodide": "0.27.7",
   "pyodide_packages": [
     "annotated-types",
@@ -27,5 +28,5 @@
     "channels.py",
     "index.html"
   ],
-  "download_mb": 20
+  "download_mb": 19
 }

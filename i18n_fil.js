@@ -186,6 +186,10 @@
     'Sign-out could not be confirmed by the server; sign in again to continue.': 'Hindi makumpirma ng server ang pag-sign out; mag-sign in muli para makapagpatuloy.',
     'Updated.': 'Na-update.',
     'Loading…': 'Nilo-load…',
+    // ---- Public demo only (scripts/build_demo_site.py, demo/shim.js; D8a, DA-275)
+    'Reset demo data': 'I-reset ang demo data',
+    'This page is out of date. Reload to continue.': 'Luma na ang pahinang ito. I-reload para magpatuloy.',
+    'Reload': 'I-reload',
     'Account': 'Account',
     'Home': 'Simula',
     'App': 'App',

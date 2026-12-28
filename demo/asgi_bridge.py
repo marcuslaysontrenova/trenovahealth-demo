@@ -2,7 +2,11 @@
 
 The public demo uses this file. Requests from the page are handed straight to the ASGI app,
 in-process. Nothing leaves the browser: there is no network, no shared server and no other users.
-The SQLite database lives in the browser's in-memory filesystem and is gone on reload.
+The SQLite database lives in the browser's in-memory filesystem at DB_PATH. D8a (ADR-0004, DA-272): demo/shim.js keeps
+a copy per browser origin in IndexedDB, loads it before a request when another tab saved a newer one, and saves the file
+after every request that changed it, all under one Web Lock. That is safe because the app opens and closes a connection
+for each request (rollback journal, no WAL), so between requests the file is complete. Requests reach handle() one at a
+time (the shim's lock), so the file is never replaced under a running request.
 """
 import asyncio
 import json
@@ -11,7 +15,8 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-os.environ["TRENOVAHEALTH_DEMO_DB"] = "/tmp/trenovahealth-demo.sqlite3"
+DB_PATH = "/tmp/trenovahealth-demo.sqlite3"   # demo/shim.js persists this file (D8a)
+os.environ["TRENOVAHEALTH_DEMO_DB"] = DB_PATH
 sys.path.insert(0, "/home/pyodide")
 
 # WebAssembly has no threads. FastAPI runs sync endpoints and dependencies through
@@ -30,9 +35,10 @@ _sc.run_in_threadpool = _direct
 from app.main import app  # noqa: E402  (must follow the patch)
 
 
-# A browser's cookie jar for this one tab: the app signs in with a session cookie (contract §2), but the page's
-# requests never reach a real network, so the bridge keeps the cookies itself. They live only in this tab's
-# memory and vanish on reload, like the database.
+# A browser's cookie jar for this one page: the app signs in with a session cookie (contract §2), but the page's
+# requests never reach a real network, so the bridge keeps the cookies itself. They live only in this page's memory
+# and vanish on reload. The database is persisted (D8a); the jar never is, so each app page (ADR-0004 D7, D8a) has its
+# own sessions and a reload signs out, while the bookings it made stay.
 JAR = {}
 
 
