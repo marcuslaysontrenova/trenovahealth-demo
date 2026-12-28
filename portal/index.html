@@ -276,6 +276,20 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
   .tabbar button svg{width:22px;height:22px}
   .tabbar button[aria-current=page]{color:var(--brand)}
 }
+/* §21 Language (G4): English | Filipino. On a phone it takes its own slim row under the bar, so nothing is squeezed. */
+.lang{display:flex;align-items:center;gap:2px;flex:none}
+.lang>span{color:var(--muted)}
+.lang button{padding:6px 8px;min-height:36px;font-size:13px}
+.lang button[aria-pressed=true]{color:var(--brand);text-decoration:underline;text-underline-offset:3px}
+.lang-draft{max-width:1160px;margin:0 auto;padding:0 24px 6px;font-size:12.5px;color:var(--muted);text-align:right}
+@media(max-width:760px){.lang-draft{padding:0 16px 4px}}
+@media(max-width:760px){
+  header .bar{flex-wrap:wrap;row-gap:0}
+  .brand{flex:1 1 0}
+  .lang{flex-basis:100%;justify-content:flex-end;margin:-6px 0 -4px}
+  .lang button{min-height:32px;padding:4px 8px}
+  :root[lang=fil] #home-open{white-space:normal;max-width:8.5em;line-height:1.15}   /* longer Filipino words wrap, never push past 375 px */
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* G9 schedule tools: free text and controls never widen a 375 px screen (CI fonts are wider than local ones) */
 #templates,#generate,#cancel-day,#verify-week{max-width:100%}
@@ -298,7 +312,8 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <p class="src">Sources: DILG Unified 911; Philippine Red Cross. Listed 25 Dec 2026, to be re-checked by a person before any real launch.</p>
 </div></details>
 <button id="theme" class="icon" aria-label="Switch to dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
-</div></header><main>
+<div id="lang" class="lang" role="group" aria-label="Language" data-no-boot hidden><button id="lang-en" class="ghost" lang="en" aria-pressed="true" data-no-translate>English</button><span aria-hidden="true">|</span><button id="lang-fil" class="ghost" lang="fil" aria-pressed="false" data-no-translate>Filipino</button></div>
+</div><p id="lang-draft" class="lang-draft" hidden>Draft translation; tell us if something is unclear.</p></header><main>
 <section id="home" aria-label="About TrenovaHealth">
 <div class="hero"><div class="hero-text">
 <p class="eyebrow">Hospital appointments, made simple</p>
@@ -398,6 +413,8 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <script src="demo/shim.js"></script><script>
 const $=id=>document.getElementById(id);
 const el=(tag,t)=>{let x=document.createElement(tag);x.textContent=t;return x};
+const data=x=>{x.setAttribute('data-no-translate','');return x};   // §21: API data (names, places, bios) is never translated
+const dataOptions=s=>{for(const o of Array.from(s.children))data(o);return s};   // §21: a list of names; the select's own label still translates
 let generation=0;
 let focus=null; // {hospital_id, physician?, specialty?, label}: client-side view of /slots (contract §7.5)
 let timers=[];  // live hold countdowns for the current view
@@ -642,7 +659,9 @@ function signOut(){
   }).catch(()=>{if(seq===signinSeq)message('Sign-out could not be confirmed by the server; sign in again to continue.',true)});
   return signinChain;
 }
-function message(t,err=false){$('msg').textContent=t;$('msg').className=err?'err':''}
+// msgSeq counts messages written; the DOM translation (G4) rewrites the text without counting, so a check by text would fail in Filipino.
+let msgSeq=0;
+function message(t,err=false){msgSeq++;$('msg').textContent=t;$('msg').className=err?'err':''}
 function action(ctx,text,fn,disabled=false,label){
   let b=el('button',text);b.disabled=disabled;if(label)b.setAttribute('aria-label',label);
   b.onclick=async()=>{
@@ -685,7 +704,7 @@ function card(title,subtitle,lines,button,label,kind){
   let c=el('article','');c.className='card';
   let a=el('span','');a.className='avatar'+(kind==='hospital'?' hosp':'');a.setAttribute('aria-hidden','true');
   if(kind==='hospital')a.innerHTML=HOSP_ICON;else a.setAttribute('data-i',initials(title));
-  let who=el('div','');who.append(el('h4',title),el('p',subtitle));
+  let who=data(el('div',''));who.append(el('h4',title),el('p',subtitle));
   c.append(wrap('head',a,who));
   for(let l of lines)if(l)c.append(typeof l==='string'?el('p',l):l);
   let b=el('button',button);b.setAttribute('aria-label',label);c.append(wrap('acts',b));return [c,b];
@@ -718,7 +737,7 @@ function renderSaved(ctx,rows){
   $('saved').replaceChildren();$('saved-section').hidden=!rows.length;
   for(const r of rows){
     const status=r.taking_bookings?(r.open_slots?plural(r.open_slots,'open appointment','open appointments'):'No open appointments listed'):'No longer taking bookings at '+r.hospital;
-    let [c,b]=card(r.physician,r.specialty,[el('p',r.hospital+' · '+r.city),wrap('chips',chip(status,r.taking_bookings&&r.open_slots?'brand':''))],
+    let [c,b]=card(r.physician,r.specialty,[data(el('p',r.hospital+' · '+r.city)),wrap('chips',chip(status,r.taking_bookings&&r.open_slots?'brand':''))],
       'View profile','View profile of '+r.physician+' at '+r.hospital,'doctor');
     b.disabled=!r.taking_bookings;b.onclick=()=>{if(current(ctx))openProfile(ctx,r.hospital_id,r.physician_id)};
     const sv=saveButton(ctx,r.hospital_id,r.physician_id,r.physician+' at '+r.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);
@@ -743,14 +762,14 @@ async function openProfile(ctx,hospital_id,pid,quiet=false){
   catch(e){if(current(ctx)&&mine===profileSeq)$('profile').replaceChildren(el('p',e.message||'This profile could not be loaded.'));return}
   if(!current(ctx)||mine!==profileSeq)return;
   let a=el('span','');a.className='avatar';a.setAttribute('aria-hidden','true');a.setAttribute('data-i',initials(p.name));
-  let who=el('div','');who.append(el('h3',p.name),el('p',p.specialty+' · '+p.hospital+' · '+p.city));
+  let who=data(el('div',''));who.append(el('h3',p.name),el('p',p.specialty+' · '+p.hospital+' · '+p.city));
   const dl=el('dl','');
-  const row=(k,v)=>{dl.append(el('dt',k),el('dd',v))};
-  row('Languages',p.languages&&p.languages.length?p.languages.join(', '):'Not listed');
-  row('Clinic hours',p.clinic_hours||'Not listed');
+  const row=(k,v,raw)=>{const d=el('dd',v);if(raw)data(d);dl.append(el('dt',k),d)};   // raw: the hospital's own words
+  row('Languages',p.languages&&p.languages.length?p.languages.join(', '):'Not listed',!!(p.languages&&p.languages.length));
+  row('Clinic hours',p.clinic_hours||'Not listed',!!p.clinic_hours);
   row('Fee',p.fee_php_min==null?NV:(p.fee_php_min===p.fee_php_max?'₱'+p.fee_php_min:'₱'+p.fee_php_min+'–₱'+p.fee_php_max));
   row('HMO coverage',NV);
-  const about=el('p',p.bio||'The hospital has not written a profile for this doctor yet.');about.className='about';
+  const about=el('p',p.bio||'The hospital has not written a profile for this doctor yet.');about.className='about';if(p.bio)data(about);
   const times=el('div','');times.className='times';
   if(!p.open_times.length)times.append(el('p','No open appointments listed.'));
   for(const t of p.open_times){
@@ -778,7 +797,7 @@ function renderDirectory(ctx,hospitals,physicians){
   for(let h of hospitals){
     const st=el('div','');st.className='stats';
     for(const [n,t] of [[h.physician_count,h.physician_count===1?'doctor':'doctors'],[h.slots_available,h.slots_available===1?'open appointment':'open appointments']]){let d=el('div','');d.append(el('b',String(n)),el('span',t));st.append(d)}
-    let [c,b]=card(h.name,h.city,[h.specialties.length?wrap('chips',...h.specialties.map(x=>chip(x,'brand'))):el('p','No listed specialties'),
+    let [c,b]=card(h.name,h.city,[h.specialties.length?wrap('chips',...h.specialties.map(x=>data(chip(x,'brand')))):el('p','No listed specialties'),
       st,unconfirmed(h.slots_unconfirmed),meta(modeText(h)),meta('HMO coverage: '+NV)],'Show doctors and appointments','Show doctors and appointments at '+h.name,'hospital');
     b.onclick=()=>{if(current(ctx))show({hospital_id:h.id,label:h.name})};
     $('hospitals').append(c);
@@ -787,7 +806,7 @@ function renderDirectory(ctx,hospitals,physicians){
   for(let p of physicians){
     const open=p.slots_available?plural(p.slots_available,'open appointment','open appointments'):'No open appointments listed';
     const listed=p.listed_by?'Listed by '+p.listed_by+(p.listing_updated_epoch?', updated '+day(p.listing_updated_epoch):''):null;
-    let [c,b]=card(p.name,p.specialty,[el('p',p.hospital+' · '+p.city),
+    let [c,b]=card(p.name,p.specialty,[data(el('p',p.hospital+' · '+p.city)),
       wrap('chips',chip(p.fee_php_min==null?fee(null):fee(p.fee_php_min,p.fee_php_max),p.fee_php_min==null?'':'brand'),chip(open)),
       unconfirmed(p.slots_unconfirmed),meta(listed,'HMO coverage: '+NV)],'Show appointments','Show appointments with '+p.name+' at '+p.hospital,'doctor');
     b.onclick=()=>{if(current(ctx))show({hospital_id:p.hospital_id,physician:p.name,specialty:p.specialty,label:p.name+' at '+p.hospital})};
@@ -867,7 +886,7 @@ function renderSlotList(ctx,slots){
     let t=el('div','');t.className='t';t.append(el('span',e==null?'—':manila(e).hm));
     let left=el('div','');
     let st=el('span',AVAIL[s.availability]||s.availability);st.className='avail '+s.availability;
-    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.hospital+' · '+s.city),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
+    left.append(data(el('h3',s.physician+' — '+s.specialty)),data(el('p',s.hospital+' · '+s.city)),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
     row.append(t,left);
     if(ctx.role==='patient')row.append(wrap('ops',action(ctx,'Book this time',()=>book(ctx,s.id),s.availability!=='available','Book this time with '+s.physician+', '+s.time_label)));
     $('slots').append(row);
@@ -975,7 +994,7 @@ function bookingRow(ctx,item,slots){
   if(patient&&LIVE.includes(item.state)&&!past&&!item.attendance){
     const targets=slots.filter(x=>x.availability==='available'&&x.id!==item.slot_id);
     if(targets.length){
-      const pick=select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital]));
+      const pick=dataOptions(select(targets.map(x=>[x.id,x.physician+' · '+x.time_label+' · '+x.hospital])));
       pick.setAttribute('aria-label','New time for booking '+item.id.slice(0,8));
       ops.append(field('Change to',pick),action(ctx,'Move booking',async()=>{
         const r=await req(ctx,'/bookings/'+item.id+'/reschedule','POST',{slot_id:pick.value,idempotency_key:crypto.randomUUID()});
@@ -1015,7 +1034,7 @@ function scheduleForm(ctx,doctors,slot){
   const f=$('schedule-form');f.replaceChildren();
   if(!doctors.length){f.append(el('p','No active doctors on your hospital roster. Ask your hospital admin to add one.'));return}
   const id=input('text',slot?slot.id:'',{maxlength:'80',pattern:'[a-z0-9-]+','aria-describedby':'slot-id-help'});id.disabled=!!slot;
-  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]),slot?slot.physician_id:undefined);
+  const doc=dataOptions(select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]),slot?slot.physician_id:undefined));
   const start=input('datetime-local',slot?manilaInput(slot.starts_at):'');
   const price=input('number',slot&&slot.fee_php!=null?String(slot.fee_php):'',{min:'0',max:'1000000'});
   const help=el('p','Slot id: lower-case letters, digits and hyphens. Time is Manila time. Leave the fee blank if it is not known.');help.setAttribute('id','slot-id-help');
@@ -1034,7 +1053,7 @@ function renderSchedule(ctx,schedule,doctors){
   for(let s of schedule){
     let row=el('article','');row.className='item';
     let left=el('div','');
-    left.append(el('h3',s.physician+' — '+s.specialty),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · '+s.id),
+    left.append(data(el('h3',s.physician+' — '+s.specialty)),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · '+s.id),
       el('p','Status: '+s.status+' · '+(s.fresh?'verified '+day(s.updated_epoch):'needs verification (last verified '+day(s.updated_epoch)+')')));
     row.append(left);
     let ops=el('div','');ops.className='ops';
@@ -1088,7 +1107,7 @@ function templateForm(ctx,doctors,templates){
       (t.fee_php==null?'Fee unknown':'₱'+t.fee_php)+(t.active?'':' · doctor inactive: no times are generated')));
   }
   const byDoc=new Map(templates.map(t=>[t.physician_id,t]));
-  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]));
+  const doc=dataOptions(select(doctors.map(d=>[d.id,d.name+' — '+d.specialty])));
   const box=DAY_NUMS.map(n=>[n,input('checkbox','')]);
   const start=input('time','09:00'),end=input('time','12:00'),mins=input('number','15',{min:'5',max:'240'}),price=input('number','',{min:'0',max:'1000000'});
   const fill=()=>{const t=byDoc.get(doc.value);for(const [n,b] of box)b.checked=t?t.weekdays.includes(n):n<=5;
@@ -1124,7 +1143,7 @@ function generateForm(ctx,templates){
 function cancelDayForm(ctx,doctors){
   const f=$('cancel-day');f.replaceChildren();
   if(!doctors.length)return;
-  const doc=select(doctors.map(d=>[d.id,d.name+' — '+d.specialty]));
+  const doc=dataOptions(select(doctors.map(d=>[d.id,d.name+' — '+d.specialty])));
   const date=input('date',manilaDay(1),{min:manilaDay(0)});
   const reason=select(Object.entries(CANCEL_WORDS).map(([k,v])=>[k,cap(v)]));
   const out=el('p','');out.setAttribute('role','status');
@@ -1190,7 +1209,7 @@ function renderWaitlist(ctx,entries,msgs){
   if(!entries.length)$('waitlist').append(el('p','You are not on any waitlist. Use "Notify me when a time opens" on a doctor.'));
   for(const w of entries){
     let row=el('article','');row.className='item';let left=el('div','');
-    left.append(el('h4',w.physician+' at '+w.hospital),el('p',WAIT[w.state]||w.state));
+    left.append(data(el('h4',w.physician+' at '+w.hospital)),el('p',WAIT[w.state]||w.state));
     if(w.state==='waiting'&&w.open_slots)left.append(el('p',plural(w.open_slots,'time is','times are')+' open now: see Available appointments.'));
     row.append(left);
     if(w.state==='waiting'){
@@ -1204,7 +1223,7 @@ function renderWaitlist(ctx,entries,msgs){
   if(!msgs.length)$('messages').append(el('p','No messages yet.'));
   for(const m of msgs){
     let row=el('article','');row.className='item';let left=el('div','');
-    left.append(el('h4',KIND[m.kind]||m.kind),el('p',m.body),el('p','Simulated message, not sent by SMS or e-mail · '+when(m.created)));
+    left.append(el('h4',KIND[m.kind]||m.kind),data(el('p',m.body)),el('p','Simulated message, not sent by SMS or e-mail · '+when(m.created)));
     row.append(left);$('messages').append(row);
   }
 }
@@ -1325,7 +1344,7 @@ function renderQueuePatient(ctx,mine,clinics){
   if(!byId.size)list.append(el('p','No clinics take numbers yet.'));
   for(const {c,days} of byId.values()){
     const item=el('div','');item.className='card';
-    item.append(el('h4',c.name+' · '+c.hospital));
+    item.append(data(el('h4',c.name+' · '+c.hospital)));
     item.append(el('h5','Before you travel'),...requirementsLines(c));
     for(const d of days){
       const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
@@ -1371,7 +1390,7 @@ function clinicSettings(ctx,c){
 }
 function renderQueueDesk(ctx,clinics,q){
   const box=$('queue-mine');box.replaceChildren();
-  const pick=select(clinics.map(c=>[c.id,c.name]),queueClinic.id);
+  const pick=dataOptions(select(clinics.map(c=>[c.id,c.name]),queueClinic.id));
   pick.onchange=()=>{queueClinic={persona:ctx.persona,id:pick.value,date:queueClinic.date};refresh()};
   const day=select([manilaDay(),manilaDay(1)].map(d=>[d,dayLabel(d)]),queueClinic.date);
   day.onchange=()=>{queueClinic={...queueClinic,date:day.value};refresh()};
@@ -1399,7 +1418,7 @@ function renderQueueDesk(ctx,clinics,q){
 /* ---- Hospital admin roster workspace (contract §10.3–10.6, §10.9; A21) ---- */
 function rosterAdd(ctx,specialties){
   const f=$('roster-add');f.replaceChildren();
-  const name=input('text','',{maxlength:'80'}),spec=select(specialties.map(s=>[s,s]));
+  const name=input('text','',{maxlength:'80'}),spec=dataOptions(select(specialties.map(s=>[s,s])));
   f.append(el('h3','Add a doctor'),field('Name',name),field('Specialty',spec),
     action(ctx,'Add doctor',async()=>{if(!name.value.trim())throw Error('Enter the doctor\'s name.');
       await req(ctx,'/admin/physicians','POST',{name:name.value,specialty:spec.value});return 'Added. Patients can see this doctor now; scheduling staff can publish times.'}));
@@ -1411,13 +1430,13 @@ function renderRoster(ctx,rows,specialties){
   for(let d of rows){
     let row=el('article','');row.className='item'+(d.active?'':' inactive');
     let left=el('div','');
-    left.append(el('h3',d.name+' — '+d.specialty),
+    left.append(data(el('h3',d.name+' — '+d.specialty)),
       el('p',d.active?'Listed · taking bookings':'Inactive · hidden from patients and not taking bookings'),
       el('p',plural(d.slots_total,'published time','published times')+' · '+plural(d.upcoming_bookings,'active booking','active bookings')+' · updated '+day(d.updated_epoch)));
     row.append(left);
     let ops=el('div','');ops.className='ops';
     const name=input('text',d.name,{maxlength:'80'});name.setAttribute('aria-label','Name for '+d.name);
-    const spec=select(specialties.map(s=>[s,s]),d.specialty);spec.setAttribute('aria-label','Specialty for '+d.name);
+    const spec=dataOptions(select(specialties.map(s=>[s,s]),d.specialty));spec.setAttribute('aria-label','Specialty for '+d.name);
     ops.append(field('Name',name),field('Specialty',spec),
       action(ctx,'Save',async()=>{await req(ctx,'/admin/physicians/'+d.id,'PATCH',{name:name.value,specialty:spec.value});return 'Saved. The change shows everywhere now.'},false,'Save changes to '+d.name));
     ops.append(d.active
@@ -1470,7 +1489,7 @@ function renderStaffAccounts(ctx,rows,doctors=[]){
   for(const a of rows){
     const row=el('article','');row.className='item staff-account'+(a.disabled?' inactive':'');
     const left=el('div','');
-    left.append(el('h3',a.name),el('p',(a.role==='secretary'?'Doctor\'s secretary':a.role==='doctor'?'Doctor':'Scheduling staff')+' · Username: '+a.login),
+    left.append(data(el('h3',a.name)),el('p',(a.role==='secretary'?'Doctor\'s secretary':a.role==='doctor'?'Doctor':'Scheduling staff')+' · Username: '+a.login),
       el('p',a.disabled?'Disabled · cannot sign in':a.must_change_password?'Active · has not set their own password yet':'Active'));
     const ops=el('div','');ops.className='ops';
     if(a.role==='secretary')left.append(...secretaryDoctors(ctx,a,doctors));
@@ -1493,7 +1512,7 @@ function secretaryDoctors(ctx,a,doctors){
   for(const d of a.doctors||[])ops.append(action(ctx,'Remove '+d.name,async()=>{await req(ctx,url(d.id),'DELETE');return a.name+' no longer sees '+d.name+'\'s bookings.'},false,'Remove '+d.name+' from '+a.name));
   const free=doctors.filter(d=>!(a.doctors||[]).some(x=>x.id===d.id));
   if(free.length){
-    const pick=select(free.map(d=>[d.id,d.name+(d.active?'':' (not taking bookings)')]));pick.setAttribute('aria-label','Doctor to assign to '+a.name);
+    const pick=dataOptions(select(free.map(d=>[d.id,d.name+(d.active?'':' (not taking bookings)')])));pick.setAttribute('aria-label','Doctor to assign to '+a.name);
     ops.append(field('Assign doctor',pick),action(ctx,'Assign',async()=>{await req(ctx,url(pick.value),'POST');
       return a.name+' now sees the name and number of the selected doctor\'s patients, for their bookings only.'},false,'Assign the selected doctor to '+a.name));
   }
@@ -1536,7 +1555,10 @@ async function refresh(successMessage=''){
   // A secretary manages bookings; only patients book.
   $('appointments-section').hidden=r==='admin'||r==='secretary'||r==='doctor';$('bookings-section').hidden=r==='admin';
   $('doctor-times-section').hidden=r!=='doctor';
-  message(successMessage||'Loading…');
+  const shown=successMessage||'Loading…';message(shown);
+  // Replace only our own placeholder: a message written meanwhile (a download saved, an action's result) stays (DA-174).
+  // Compared by count, not text, so a translated placeholder still clears (DA-179).
+  const mine=msgSeq;const settle=t=>{if(msgSeq===mine)message(t)};
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
   if(r==='staff'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
@@ -1546,7 +1568,7 @@ async function refresh(successMessage=''){
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   $('accounts-section').hidden=r!=='admin';
   // Admins: one roster request serves both the roster and the secretaries' doctor choices.
-  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);if(!successMessage)message('');return}  // admins have no booking access (§10.1)
+  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
     if(!current(ctx))return;
@@ -1559,7 +1581,7 @@ async function refresh(successMessage=''){
     const checked=bookings.filter(b=>expiryCheck.has(b.id)&&b.state!=='held');for(const b of checked)expiryCheck.delete(b.id);
     const note=checked.map(b=>b.state==='expired'?'Booking was not finished in time, so the time was released.':b.state==='confirmed'?'Your booking is confirmed.':b.state==='requested'?'Your request was sent to the hospital.':'')
       .find(Boolean);
-    message(successMessage||note||'');
+    if(note)message(note);else settle(successMessage);
   }catch(e){
     if(!current(ctx)||e instanceof SignedOut)return;
     $('slots').replaceChildren(el('p','Appointments could not be loaded.'));
@@ -1633,6 +1655,9 @@ function setTheme(t){
 }
 (()=>{let t=null;try{t=store&&store.getItem('th-theme')}catch(e){}
   if(!t)t=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';setTheme(t)})();
+// §21 Language (G4): the Filipino table loads beside the app from the site root (both doors). English needs nothing
+// from it; if it fails to load, the language control stays hidden and the page stays in English.
+if(loc&&typeof document!=='undefined'&&document.head&&document.createElement){const s=document.createElement('script');s.src=siteRoot(loc.pathname)+'i18n_fil.js';document.head.append(s)}
 // Emergency panel: Escape closes it and returns focus to its button. It sends nothing (SERVICE_PROTOCOLS.md §3.1).
 $('emergency').onkeydown=e=>{if(e.key==='Escape'&&$('emergency').open){$('emergency').open=false;$('emergency-open').focus&&$('emergency-open').focus()}};
 $('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data-theme')==='dark'?'light':'dark';setTheme(t);try{store&&store.setItem('th-theme',t)}catch(e){}};

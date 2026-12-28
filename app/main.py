@@ -2043,6 +2043,11 @@ def jobs_status(id=Depends(identity)):
     c=connect()
     try: return jobs.hospital_status(c,tenant)
     finally: c.close()
+# ---- §21 Language (G4): the Filipino interface table. A static file with no data; the page loads it from the site root.
+I18N_FIL=Path(__file__).with_name("i18n_fil.js")
+@app.get("/i18n_fil.js")
+def i18n_fil(): return Response(I18N_FIL.read_text(encoding="utf-8"),media_type="text/javascript; charset=utf-8")
+
 # ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
 SEED_CLINICS=[
   ("opd-north-cardio","north","Cardiology OPD","1,2,3,4,5,6",20,5,"00:00",
