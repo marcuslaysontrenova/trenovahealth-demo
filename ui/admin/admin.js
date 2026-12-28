@@ -16,8 +16,9 @@ const ADMIN_ROOT=(p=>{p=String(p||'/admin/').replace(/admin\/(index\.html)?$/,''
 // goes to the patient app: any other role, including one this app does not know yet, goes to the hospital portal.
 const OWN_APP={patient:['','Go to the patient app','Patients book in the patient app.'],
   staff:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.'],
-  desk:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.'],
-  secretary:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.'],
+  // TH-D8-L3b: the appointments app now exists; both appointments scopes go there (doctors stay in the portal for now).
+  desk:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
+  secretary:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
   doctor:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.']};
 const ownApp=role=>OWN_APP[role]||(role==='patient'?OWN_APP.patient:OWN_APP.staff);
 

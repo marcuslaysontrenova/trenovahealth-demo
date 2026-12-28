@@ -995,6 +995,26 @@ def verify_slot(slot_id:str=SlotId,id=Depends(identity)):
         c.execute("UPDATE slots SET updated=? WHERE id=?",(time.time(),slot_id)); audit(c,actor,"slot_verify",slot_id)
         time_opened(c,slot_id)
         return staff_slot(c,slot_id)
+@app.get("/staff/scope")
+def staff_scope(id=Depends(identity)):
+    """TH-D8-L3b (ADR-0004 D4, D4b): what this appointments account works on, so its screens offer only doctors and clinics
+    in scope. Ids and names of doctors (with specialty: roster data, never next to a patient) and clinics; no patient data.
+    Read on every request like the scope itself, so a removed assignment is gone from the next answer."""
+    actor,tenant=desk_only(id); init()
+    with tx() as c:
+        scope=desk_scope(c,actor)
+        h=c.execute("SELECT name FROM hospitals WHERE id=?",(tenant,)).fetchone()
+        only,args=desk_doctor_sql(c,actor,tenant,"a.physician_id")
+        doctors=[{"id":r["id"],"name":r["name"],"specialty":r["specialty"],"active":bool(r["active"])} for r in c.execute(
+            "SELECT a.physician_id id,p.name,a.specialty,a.active FROM affiliations a JOIN physicians p ON p.id=a.physician_id "
+            "WHERE a.hospital_id=? AND a.archived IS NULL"+only+" ORDER BY p.name,a.physician_id",(tenant,)+args)]
+        if scope=="hospital":
+            cl=c.execute("SELECT id,name FROM opd_clinics WHERE hospital_id=? AND archived IS NULL ORDER BY name,id",(tenant,))
+        else:
+            cl=c.execute("SELECT o.id,o.name FROM secretary_clinics k JOIN opd_clinics o ON o.id=k.clinic_id AND o.hospital_id=k.hospital_id "
+                         "WHERE k.secretary_id=? AND k.hospital_id=? AND o.archived IS NULL ORDER BY o.name,o.id",(actor,tenant))
+        return {"scope":scope,"hospital_id":tenant,"hospital":h["name"] if h else tenant,"doctors":doctors,
+                "clinics":[{"id":r["id"],"name":r["name"]} for r in cl]}
 @app.get("/staff/schedule")
 def staff_schedule(id=Depends(identity)):
     actor,tenant=desk_only(id)
@@ -2471,6 +2491,17 @@ def admin_ui_file(name:str):
     m=re.fullmatch(r"[a-z0-9_]+\.(js|css)",name)
     if not m or not (ADMIN_DIR/name).is_file(): fail(404,"Not Found")
     return Response((ADMIN_DIR/name).read_text(encoding="utf-8"),media_type=UI_TYPES[m.group(1)])
+# ---- ADR-0004 D1, D4 (TH-D8-L3b): the appointments app, for `secretary` accounts (both scopes). Same pattern as the admin
+# app: the page at /appointments/, its files from /ui/appointments/. Static code with no data; every API call it makes is
+# decided by role and scope on the server.
+APPOINTMENTS_DIR=Path(__file__).with_name("appointments")
+@app.get("/appointments/",response_class=HTMLResponse)   # "/appointments" redirects here (redirect_slashes)
+def appointments_app(): return (APPOINTMENTS_DIR/"index.html").read_text(encoding="utf-8")
+@app.get("/ui/appointments/{name}")
+def appointments_ui_file(name:str):
+    m=re.fullmatch(r"[a-z0-9_]+\.(js|css)",name)
+    if not m or not (APPOINTMENTS_DIR/name).is_file(): fail(404,"Not Found")
+    return Response((APPOINTMENTS_DIR/name).read_text(encoding="utf-8"),media_type=UI_TYPES[m.group(1)])
 # ---- §20 Hospital onboarding (G12): an operator script adds a hospital; its admin sees what is left to set up ----
 # There is deliberately no web route that creates a hospital (least privilege): the owner runs scripts/add_hospital.py.
 # §15's clinic body and rules live here (moved from §15) so that §20's admin add and §15's desk edit share them.

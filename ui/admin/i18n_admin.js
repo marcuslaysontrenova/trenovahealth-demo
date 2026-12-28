@@ -41,6 +41,8 @@
     'Hospital staff use the hospital portal.': 'Ginagamit ng staff ng ospital ang hospital portal.',
     'Go to the patient app': 'Pumunta sa app ng pasyente',
     'Go to the hospital portal': 'Pumunta sa hospital portal',
+    'Go to the appointments app': 'Pumunta sa appointments app',
+    "Appointments desks and doctors' secretaries use the appointments app.": 'Ginagamit ng mga appointments desk at sekretarya ng doktor ang appointments app.',
 
     // ---- Screens
     'Admin screens': 'Mga screen ng admin',
