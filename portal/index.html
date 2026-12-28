@@ -34,7 +34,9 @@ button.icon{background:transparent;border:1px solid var(--line);color:var(--ink)
 button.icon svg{width:18px;height:18px}
 main{padding:24px 24px 40px}
 main>*:not(#home):not(#portal-home){max-width:1112px;margin-left:auto;margin-right:auto}
-section,#home,#persona,#workspace>section{scroll-margin-top:76px}
+/* DA-214: a jump to a section stops below the sticky header. The script keeps --header-h equal to the header's real height
+   (it wraps to two rows on a phone, about 97 px); 76 px is only the fallback. */
+section,#home,#persona,#workspace>section{scroll-margin-top:calc(var(--header-h,76px) + 8px)}
 /* Controls */
 input,select,button,textarea{font:inherit}
 input,select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);min-height:42px}
@@ -303,6 +305,9 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 .report-table td{font-variant-numeric:tabular-nums}
 .report-chart{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .report-chart figcaption{font-weight:700;margin-bottom:6px}
+/* DA-207: the SVG is drawn at 320 user units; at 100% of a desktop column it scaled its 12 px labels to about 4x body size.
+   It now never grows past its drawn width (labels stay 12 px) and still shrinks to fit a 375 px phone. */
+.report-chart svg{display:block;width:100%;max-width:320px;height:auto}
 .report-chart rect{fill:var(--brand)}.report-chart .lbl{fill:var(--ink);font-size:12px}.report-chart .val{fill:var(--ink);font-size:12px;font-weight:700}
 a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:42px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;font-weight:650;text-decoration:none;margin:4px 0}
 /* G9 schedule tools: free text and controls never widen a 375 px screen (CI fonts are wider than local ones) */
@@ -381,7 +386,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 <p><button id="to-patient" class="ghost">← Back to the patient site</button></p>
 </div></div>
 <div class="band"><div class="home-sec"><div class="roles">
-<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Scheduling staff or doctor's secretary</h3><p>Publish and verify appointment times, confirm holds and run reminders. You see the time and the doctor, never who the patient is.</p></div>
+<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Scheduling staff or doctor's secretary</h3><p>Publish and verify appointment times, confirm holds and run reminders. You see the patient's name, the doctor and the time, never what the patient is being seen for.</p></div>
 <div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-8 0v2"/><circle cx="12" cy="9" r="3"/><path d="M20 21v-1.5a3 3 0 0 0-2.5-3M4 21v-1.5a3 3 0 0 1 2.5-3M17 5.5a3 3 0 0 1 0 5.8M7 5.5a3 3 0 0 0 0 5.8"/></svg><h3>Hospital admin</h3><p>Add doctors, keep their profiles, languages and clinic hours current, and take a doctor off the listing. Admins have no access to bookings.</p></div>
 </div></div></div>
 </section>
@@ -404,7 +409,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 </div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
-<section id="setup-section" aria-labelledby="setup-h" hidden><div class="sec-h"><div><h2 id="setup-h">Finish setting up your hospital</h2><p class="sub" id="setup-sub">Patients can find your hospital as soon as one doctor is active, and can book any times you publish. Finish these steps first, so that patients who find you can be served. This list checks your hospital's data each time you open it.</p></div></div><ol id="setup-list" class="setup-list"></ol></section>
+<section id="setup-section" aria-labelledby="setup-h" hidden><div class="sec-h"><div><h2 id="setup-h">Finish setting up your hospital</h2><p class="sub" id="setup-sub">Patients can find your hospital as soon as one doctor is active, and can book any times you publish. Finish these steps first, so that patients who find you can be served. This list checks your hospital's data each time you open it.</p></div></div><p id="setup-status" class="notice" role="status" hidden></p><ol id="setup-list" class="setup-list"></ol></section>
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
 <section id="doctor-times-section" aria-labelledby="doctor-times-h" hidden><div class="sec-h"><div><h2 id="doctor-times-h">Your published times</h2><p class="sub">Times your hospital has published for you, today and later. The hospital's scheduling staff change them.</p></div></div><div id="doctor-times"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
@@ -483,7 +488,13 @@ let signinSeq=0, signinChain=Promise.resolve();
 const DOCTOR_SUB='Your own bookings at your hospital, soonest first. You see the patient\'s name and number on requested and confirmed visits; each view is logged. Your desk confirms and cancels.';
 const DOCTOR_STATE={held:'Patient is still booking (2-minute hold)',requested:'Requested — your desk confirms or declines it'};
 const DOCTOR_TIME={available:'Open',unconfirmed:'Waiting for the desk to verify',held:'Being booked',requested:'Requested',confirmed:'Booked'};
-const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin','doctor-north':'North doctor (Dr. Demo A)'};
+// DA-211: every demo persona has its name here, so no one reads "Signed in as your account".
+const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','staff-north':'North scheduling staff','staff-central':'Central scheduling staff','admin-north':'North hospital admin','admin-central':'Central hospital admin','secretary-north':'North doctor\'s secretary','doctor-north':'North doctor (Dr. Demo A)'};
+// DA-206 (owner decision G1b-2, 27 Dec; contract §2.7 rule 2): on a confirmed visit the desk sees the patient's name, the
+// doctor and the day and time, to check the right person in. Never what the patient is seen for (directive #11).
+const STAFF_SUB='Holds and appointments at your hospital. On confirmed visits you see the patient\'s name, the doctor and the day and time, to check the patient in; never what the patient is being seen for. Each list that shows names is logged.';
+// DA-211 (§14): the secretary's own wording, not the patient's.
+const SECRETARY_SUB='Bookings with the doctors you work for, newest first. On requested and confirmed visits you see the patient\'s name and number, the doctor and the time; never what the patient is being seen for. Each view is logged.';
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
 async function call(path,method='GET',body,expect){
   // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
@@ -510,7 +521,7 @@ function clearWorkspace(text){
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('reports-section').hidden=true;$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
-  $('setup-section').hidden=true;$('setup-list').replaceChildren();   // §20
+  $('setup-section').hidden=true;$('setup-list').replaceChildren();$('setup-status').hidden=true;$('setup-status').textContent='';   // §20
   $('clinics-section').hidden=true;$('admin-clinics').replaceChildren();$('clinic-add').replaceChildren();   // §20, Codex on #120
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
@@ -523,9 +534,9 @@ function showWho(){
   $('home').hidden=!(front&&surface==='patient');$('portal-home').hidden=!(front&&surface==='portal');$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
   const r=session?session.role:null;
-  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'?'Bookings':r==='doctor'?'Your patients':'My bookings';
-  $('book-h').textContent=r==='staff'?'Bookings to confirm':r==='doctor'?'Your patients':'Bookings';
-  $('book-sub').textContent=r==='staff'?'Holds and appointments at your hospital. You see the time, never who the patient is.'
+  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='staff'||r==='secretary'?'Bookings':r==='doctor'?'Your patients':'My bookings';
+  $('book-h').textContent=r==='staff'?'Bookings to confirm':r==='secretary'?'Your doctors\' bookings':r==='doctor'?'Your patients':'Bookings';
+  $('book-sub').textContent=r==='staff'?STAFF_SUB:r==='secretary'?SECRETARY_SUB
     :r==='doctor'?DOCTOR_SUB:'Your holds and appointments, soonest first.';
   accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
@@ -988,7 +999,9 @@ function bookingRow(ctx,item,slots){
     :(staff&&STAFF_STATE[item.state])||(doctor&&DOCTOR_STATE[item.state])||STATE[item.state]||item.state);
   st.className=item.state==='held'||item.state==='requested'?'state-held':item.state==='confirmed'?'state-confirmed':'state-ended';
   // §4: the booking carries its own appointment, so it reads correctly whatever is being searched for.
-  left.append(el('h3',item.specialty+' · '+item.state),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
+  // DA-212: the heading is the appointment only; the state is said once, in words, by the line below (STATE, STAFF_STATE...).
+  // DA-216: a booking the desk or a secretary sees with a name comes without its specialty; the card says "Appointment".
+  left.append(el('h3',item.specialty||'Appointment'),el('p',(item.physician||'Doctor not listed')+' · '+(item.hospital||item.hospital_id)+' · '+(item.time_label||'Time not published')),st);
   // Owner amendment (27 Dec, check-in; §2.7): the desk sees who a confirmed visit is for. The server sends the name
   // for confirmed bookings only, and logs each list that shows names.
   if(staff&&item.patient_name){let n=el('p','Patient: '+item.patient_name);n.className='patient-name';left.append(n)}
@@ -1032,8 +1045,10 @@ function renderBookings(ctx,bookings,slots){
     return;
   }
   // #58: patients see what is coming first; ended bookings are kept but out of the way.
-  const upcoming=bookings.filter(b=>LIVE.includes(b.state)).sort(bySoonest);
-  const past=bookings.filter(b=>!LIVE.includes(b.state));   // API order: newest first
+  // DA-212: a visit with attendance recorded (arrived, seen, no-show) has happened, so it is past, not upcoming.
+  const ahead=b=>LIVE.includes(b.state)&&!b.attendance;
+  const upcoming=bookings.filter(ahead).sort(bySoonest);
+  const past=bookings.filter(b=>!ahead(b));   // API order: newest first
   const up=el('section','');up.setAttribute('aria-labelledby','upcoming-h');
   const uh=el('h3','Upcoming');uh.setAttribute('id','upcoming-h');up.append(uh);
   if(!upcoming.length)up.append(el('p','No upcoming bookings.'));
@@ -1041,6 +1056,8 @@ function renderBookings(ctx,bookings,slots){
   $('bookings').append(up);
   if(past.length){
     const d=el('details','');d.setAttribute('id','past-bookings');
+    // DA-212: a visit recorded in the last 24 hours opens the group, so the patient sees what was recorded without a search.
+    if(past.some(b=>b.attendance&&typeof b.attendance_at==='number'&&Date.now()/1000-b.attendance_at<86400))d.open=true;
     d.append(el('summary','Past bookings ('+past.length+')'));
     for(const item of past)d.append(bookingRow(ctx,item,slots));
     $('bookings').append(d);
@@ -1367,7 +1384,9 @@ function renderQueuePatient(ctx,mine,clinics){
     item.append(el('h5','Before you travel'),...requirementsLines(c));
     for(const d of days){
       const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
-      const note=have?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
+      // Codex on #132: the server's "no clinic" (or "past") outranks a held number; never tell a holder to travel to a
+      // clinic that is not running. A day closed for new numbers still serves the numbers already issued.
+      const note=have&&d.travel!=='no_clinic'&&d.travel!=='past'?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
       const row=el('p',dayLabel(d.date)+': ');
       row.append(el('span',note));
       if(!have&&d.travel==='open')row.append(action(ctx,'Get a number',async()=>{
@@ -1657,8 +1676,13 @@ function renderReportForm(ctx){
 const SETUP_SCREENS={'roster-section':'Doctor roster','booking-settings':'How bookings are confirmed','accounts-section':'Staff accounts','clinics-section':'OPD clinics'};
 function renderSetup(ctx,v){
   const list=$('setup-list');list.replaceChildren();
+  const status=$('setup-status');status.hidden=true;status.textContent='';
   if(v.ready){$('setup-section').hidden=true;return}
   $('setup-section').hidden=false;
+  // DA-208 (owner decision 2026-12-28): a hospital is listed to patients once it has an active doctor, before the other
+  // required steps are done. The checklist says so plainly, so the admin knows patients can already find them.
+  const doctor=v.items.find(i=>i.key==='doctor');
+  if(doctor&&doctor.done){status.textContent='Listed now; not ready yet. Patients can already find your hospital. Finish the required steps below so that patients who find you can be served.';status.hidden=false}
   for(const i of v.items){
     const li=el('li','');li.className=i.done?'done':'todo';
     li.append(el('h3',(i.done?'Done: ':'To do: ')+i.label),el('p',i.done?'Done.':(i.required?'Required. ':'Optional. ')+i.fix.how));
@@ -1747,7 +1771,7 @@ async function refresh(successMessage=''){
   $('accounts-section').hidden=r!=='admin';
   $('reports-section').hidden=r!=='admin';$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;
   $('clinics-section').hidden=r!=='admin';$('admin-clinics').replaceChildren();$('clinic-add').replaceChildren();   // §20: always there for admins, ready or not
-  $('setup-section').hidden=true;$('setup-list').replaceChildren();   // §20: shown again only for an admin whose hospital is not ready
+  $('setup-section').hidden=true;$('setup-list').replaceChildren();$('setup-status').hidden=true;$('setup-status').textContent='';   // §20: shown again only for an admin whose hospital is not ready
   // Admins: one roster request serves both the roster and the secretaries' doctor choices.
   if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadSetup(ctx);loadAdminClinics(ctx);loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);renderReportForm(ctx);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
   try{
@@ -1780,6 +1804,14 @@ $('persona').onchange=()=>{focus=null;if(authMode==='local')signIn($('persona').
 $('signin').onclick=()=>{focus=null;signIn($('persona').value)};
 $('signout').onclick=()=>{focus=null;signOut()};
 // Front page (DA-72): each button signs in as a demo persona and goes to the part of the app it names.
+// DA-214: the sticky header is taller on a phone (two rows), so a jump to a section used to stop with its title under it.
+// Keep --header-h equal to the header's real height; the sections' scroll-margin-top reads it.
+(function headerHeight(){
+  const h=typeof document.querySelector==='function'?document.querySelector('header'):null;
+  if(!h||!document.documentElement||!document.documentElement.style)return;
+  const set=()=>document.documentElement.style.setProperty('--header-h',h.offsetHeight+'px');
+  set();if(typeof ResizeObserver==='function')new ResizeObserver(set).observe(h);
+})();
 const toApp=id=>{const n=$(id);if(n&&n.scrollIntoView)n.scrollIntoView({block:'start'})};
 function tryAs(persona,specialty,target){
   focus=null;$('persona').value=persona;if(specialty!==undefined){$('specialty').value=specialty;$('city').value=''}

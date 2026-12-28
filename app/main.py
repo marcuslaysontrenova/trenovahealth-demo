@@ -48,6 +48,11 @@ SECRETARY_IDENTITY_STATES=("requested","confirmed")   # submitted by the patient
 # §19 (G10): the treating doctor sees their own patients' name and number (directive #11), on the same states, through an allow-list.
 DOCTOR_BOOKING_FIELDS=STAFF_BOOKING_FIELDS+("patient_contact",)
 DOCTOR_IDENTITY_STATES=("requested","confirmed")
+# DA-216 (lead decision, 28 Dec; directive #11): the desk and a secretary may see who a visit is for, the doctor and the
+# time (§2.7 rule 2, §14), never its clinical category. A booking that carries a patient's name or number reaches them
+# without these fields. Unnamed bookings keep the specialty (no identity is linked to it); the treating doctor keeps it.
+NAMED_BOOKING_DROP=("specialty",)
+NAMED_BOOKING_DROP_ROLES=("staff","secretary")
 VISIT_ROLES=DESK_ROLES+("doctor",)   # record attendance (§4a); a doctor only on their own bookings, and never confirm or cancel
 def auth_mode():
     """'local' only when explicitly configured or unset; any other value fails closed to 'hosted'."""
@@ -681,7 +686,10 @@ def list_bookings(id=Depends(identity)):
                 d["patient_contact"]=patient_contact(c,d["patient_id"]) if shown else None
                 if shown: audit(c,actor,"doctor_view",d["id"])
             fields={"staff":STAFF_BOOKING_FIELDS,"secretary":SECRETARY_BOOKING_FIELDS,"doctor":DOCTOR_BOOKING_FIELDS}.get(role)
-            out.append(d if role=="patient" else {k:d[k] for k in fields})
+            row=d if role=="patient" else {k:d[k] for k in fields}
+            if role in NAMED_BOOKING_DROP_ROLES and (row.get("patient_name") or row.get("patient_contact")):
+                for k in NAMED_BOOKING_DROP: row.pop(k,None)   # DA-216: no clinical category next to a name
+            out.append(row)
         if role=="staff" and any(x.get("patient_name") for x in out):
             audit(c,actor,"view_patient_names",tenant)   # every view of names is logged (same rule as §14)
         return out
@@ -692,11 +700,15 @@ def confirm(bid:str,id=Depends(identity)):
     if role not in DESK_ROLES: fail(403,"Provider confirmation required")
     init()
     with booking_operation() as c:
-        b=c.execute("SELECT b.*,s.hospital_id,s.updated FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
+        b=c.execute("SELECT b.*,s.hospital_id,s.updated,COALESCE(b.appt_starts_at,s.starts_at) starts_at FROM bookings b JOIN slots s ON s.id=b.slot_id "
+                    "WHERE b.id=? AND s.hospital_id=?",(bid,tenant)).fetchone()
         if not b or not desk_may(c,role,actor,bid): fail(404,"Booking not found")
         if b["state"]=="confirmed": return {"id":bid,"state":"confirmed"}
         if b["state"] not in ("held","requested") or hold_expired(b): fail(409,"Not a valid hold")
         if not is_fresh(b): fail(409,"Schedule requires provider verification")
+        # Codex on #132: a hold made < 120 s before the start outlives the start. The desk refuses it the way the
+        # patient's submit does (submit_booking), on the booking's own appointment time and the same clock (is_past).
+        if is_past(b): fail(409,"Slot time has passed")
         c.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(bid,)); audit(c,actor,"confirm",bid)
         return {"id":bid,"state":"confirmed"}
 @app.post("/bookings/{bid}/cancel")
@@ -882,6 +894,20 @@ def roster_doctor(c,tenant,pid):
                    WHERE a.hospital_id=? AND a.physician_id=? AND a.active=1""",(tenant,pid)).fetchone()
     if not r: fail(422,"Doctor is not on this hospital's roster")
     return r
+# Codex on #132 (P2, DA-230): one doctor, one hospital, one time. THE rule for "this start clashes with that doctor's other
+# live starts", used by generate_times() and by manual publish, retime and restore alike (DA-118: reuse, don't duplicate).
+# `length` is the doctor's weekly-template slot length in seconds; a manual slot has no duration of its own, so without a
+# template only the identical start clashes. Ends that touch (09:00 and 09:30 with 30 minutes) do not.
+SLOT_CLASH="This doctor already has a time that overlaps this one at this hospital"
+def slot_clash(start,others,length=None):
+    return any((abs(s-start)<length) if length else s==start for s in others)
+def time_clash(c,tenant,pid,start,exclude):
+    """True when another live (not withdrawn) slot of this doctor at this hospital clashes with `start` under slot_clash().
+    Runs inside the caller's BEGIN IMMEDIATE transaction, so two concurrent publishes cannot both pass it."""
+    t=c.execute("SELECT slot_minutes FROM schedule_templates WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()
+    others=[r[0] for r in c.execute("SELECT starts_at FROM slots WHERE hospital_id=? AND physician_id=? AND withdrawn IS NULL "
+                                    "AND starts_at IS NOT NULL AND id<>?",(tenant,pid,exclude))]
+    return slot_clash(start,others,t[0]*60 if t else None)
 @app.put("/staff/slots/{slot_id}")
 def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(identity)):
     actor,tenant=staff_only(id)
@@ -895,6 +921,10 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
         label=datetime.fromtimestamp(starts,MANILA).strftime("%a %d %b %H:%M")
         doc=roster_doctor(c,tenant,body.physician_id); pid=body.physician_id
         if day_cancelled(c,tenant,pid,starts): fail(409,"This doctor's day is cancelled")   # §9.8
+        # §9.2 (DA-230): a new time, a moved time or a restored time must not double-book the doctor here. A resend or a
+        # fee change of a live slot keeps its own time, so it is not re-checked.
+        moves=not existing or existing["withdrawn"] is not None or (existing["physician_id"],existing["starts_at"])!=(pid,starts)
+        if moves and time_clash(c,tenant,pid,starts,slot_id): fail(409,SLOT_CLASH)
         if not existing:
             # physician/specialty text columns are legacy (§10.5): kept filled for migration, never served.
             c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -1850,7 +1880,7 @@ def generate_times(c,tenant,actor,frm,to,pid,dry):
                     elif day.isoformat() in cancelled: skipped["cancelled_day"]+=1
                     elif time_passed(start,now) or start>now+MAX_AHEAD: skipped["past"]+=1
                     elif start in exact: skipped["existing"]+=1
-                    elif any(abs(s-start)<length for s in live): skipped["overlap"]+=1
+                    elif slot_clash(start,live,length): skipped["overlap"]+=1   # the one rule (DA-230)
                     else:
                         sid=generated_id(tenant,t["physician_id"],start)
                         if c.execute("SELECT 1 FROM slots WHERE id=?",(sid,)).fetchone(): skipped["existing"]+=1; continue   # moved by hand
@@ -2487,6 +2517,15 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
             for r in c.execute("SELECT DISTINCT day FROM queue_tickets WHERE clinic_id=? AND day>=? ORDER BY day",(clinic_id,manila_today().isoformat())):
                 a,w=queue_counts(c,clinic_id,r["day"]); need=a+max(body.walk_in_reserve,w)
                 if body.capacity<need: fail(409,f"Numbers are already issued for {r['day']}: capacity must be at least {need} with this walk-in reserve")
+            # Codex on #132: a day the clinic stops running reads "no_clinic", so its holders would be told not to travel
+            # while still holding a live number, or (before the UI fix) to travel to a clinic that is not running. Fail
+            # closed: the desk finishes or cancels those numbers first (cancelling shows "Cancelled" on the patient's ticket).
+            keep=set(days.split(","))
+            for r in c.execute("SELECT day,COUNT(*) n FROM queue_tickets WHERE clinic_id=? AND day>=? AND state IN ('waiting','called') "
+                               "GROUP BY day ORDER BY day",(clinic_id,manila_today().isoformat())):
+                if str(datetime.strptime(r["day"],"%Y-%m-%d").isoweekday()) not in keep:
+                    fail(409,f"{r['n']} number{'s' if r['n']!=1 else ''} still waiting or called for {r['day']}: "
+                             "the clinic must keep running that day. Finish or cancel those numbers first")
         req_text=body.requirements.strip(); now=time.time()
         old_req=c.execute("SELECT requirements,requirements_updated,requirements_updated_by FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
         # §15.1: the requirements date moves only when the text changes, so a capacity edit never makes old

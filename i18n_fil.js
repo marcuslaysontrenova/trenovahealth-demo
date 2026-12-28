@@ -107,8 +107,20 @@
       'Ang bawat ospital ang gumagawa ng sarili nitong mga account. Walang pampublikong sign-up. Gumagamit ang preview na ito ng mga sample na account para sa Demo North Medical Center.',
     '← Back to the patient site': '← Bumalik sa site para sa pasyente',
     "Scheduling staff or doctor's secretary": 'Scheduling staff o sekretarya ng doktor',
-    'Publish and verify appointment times, confirm holds and run reminders. You see the time and the doctor, never who the patient is.':
-      'Maglathala at mag-verify ng oras ng appointment, magkumpirma ng mga hold at magpatakbo ng mga paalala. Ang oras at ang doktor ang nakikita mo, hindi kailanman kung sino ang pasyente.',
+    // DA-206: the desk sees who the visit is for (owner decision G1b-2), never what the patient is seen for (directive #11).
+    "Publish and verify appointment times, confirm holds and run reminders. You see the patient's name, the doctor and the time, never what the patient is being seen for.":
+      'Maglathala at mag-verify ng oras ng appointment, magkumpirma ng mga hold at magpatakbo ng mga paalala. Ang pangalan ng pasyente, ang doktor at ang oras ang nakikita mo, hindi kailanman kung ano ang ipinatitingin ng pasyente.',
+    "Holds and appointments at your hospital. On confirmed visits you see the patient's name, the doctor and the day and time, to check the patient in; never what the patient is being seen for. Each list that shows names is logged.":
+      'Mga hold at appointment sa iyong ospital. Sa mga kumpirmadong pagbisita, nakikita mo ang pangalan ng pasyente, ang doktor, at ang araw at oras, para ma-check in ang pasyente; hindi kailanman kung ano ang ipinatitingin ng pasyente. Nakatala ang bawat listahang may pangalan.',
+    // DA-208 (owner decision 2026-12-28): listed once it has a doctor; the checklist says it is not ready yet.
+    'Listed now; not ready yet. Patients can already find your hospital. Finish the required steps below so that patients who find you can be served.':
+      'Nakalista na; hindi pa handa. Makikita na ng mga pasyente ang inyong ospital. Tapusin ang mga kinakailangang hakbang sa ibaba para mapagsilbihan ang mga pasyenteng makakahanap sa inyo.',
+    // DA-216: the heading of a named desk or secretary booking, which carries no specialty.
+    'Appointment': 'Appointment',
+    // DA-211: the secretary's own heading and wording.
+    "Your doctors' bookings": 'Mga booking ng iyong mga doktor',
+    "Bookings with the doctors you work for, newest first. On requested and confirmed visits you see the patient's name and number, the doctor and the time; never what the patient is being seen for. Each view is logged.":
+      'Mga booking sa mga doktor na pinagtatrabahuhan mo, pinakabago muna. Sa mga hiniling at kumpirmadong pagbisita, nakikita mo ang pangalan at numero ng pasyente, ang doktor at ang oras; hindi kailanman kung ano ang ipinatitingin ng pasyente. Nakatala ang bawat pagtingin.',
     'Hospital admin': 'Hospital admin',
     'Add doctors, keep their profiles, languages and clinic hours current, and take a doctor off the listing. Admins have no access to bookings.':
       'Magdagdag ng doktor, panatilihing napapanahon ang kanilang profile, wika at oras ng klinika, at alisin ang doktor sa listing. Walang access sa mga booking ang mga admin.',

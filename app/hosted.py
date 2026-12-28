@@ -3,9 +3,11 @@
 Hosted mode only makes the database durable and runs jobs; it never widens who can connect (the loopback host guard
 in app/main.py still applies) and never turns on live sending. Hosting itself is the owner's (#48).
 """
+import errno
 import logging
 import os
 import sqlite3
+import stat
 from pathlib import Path
 
 MODES = ("demo", "hosted")
@@ -58,6 +60,106 @@ def check_exists(path):
                                 f"only, set {CREATE_ENV}=1")
 
 
+SIDE_SUFFIXES = ("-journal", "-wal", "-shm")   # SQLite's side files hold the same data as the database
+
+
+def db_files(path):
+    """The database and every SQLite side file next to it."""
+    return [Path(path)] + [Path(f"{path}{s}") for s in SIDE_SUFFIXES]
+
+
+def lstat_or_none(p):
+    """One lstat() (a link is judged as itself, never followed), or None when the file is not there. Codex on #133: a WAL
+    side file can vanish at any moment (the last connection's close deletes it), so each file is judged from this one
+    result, never from separate exists()/is_file()/stat() calls that can disagree."""
+    try:
+        return os.lstat(p)
+    except FileNotFoundError:
+        return None
+
+
+def loose(st):
+    """True when a group or other user has any access, by an lstat() result."""
+    return bool(stat.S_IMODE(st.st_mode) & 0o077)
+
+
+def chmod_nofollow(p, mode):
+    """chmod `p` through a descriptor opened with O_NOFOLLOW, so a link swapped in after the lstat() is never followed.
+    Returns False when the file is gone or is a link (nothing changed). Other errors (another owner) are raised."""
+    try:
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        if e.errno == errno.ELOOP:   # a link: never followed or changed
+            return False
+        raise
+    try:
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+    return True
+
+
+def check_private(path, db_required=True):
+    """Codex on #132 (P2, DA-231): the hosted database holds every account's password hash, patient identity and booking.
+    Refuse to serve it unless its folder is owner-only (0700) and it and its side files are owner-only (0600) regular
+    files, not links. A side file that is not there is fine (WAL deletes them on the last close, Codex on #133); the
+    database itself must be there unless `db_required` is False (a permitted first run, before it is created). Opens no
+    connection and changes nothing; tighten_private() is the startup step that fixes what it can."""
+    folder = Path(path).parent
+    st = lstat_or_none(folder)
+    if st is None or not stat.S_ISDIR(st.st_mode):
+        raise HostedConfigError(f"The folder of TRENOVAHEALTH_DB_PATH ({folder}) does not exist")
+    if loose(st):
+        raise HostedConfigError(f"The folder of TRENOVAHEALTH_DB_PATH ({folder}) is open to other users; it must be "
+                                f"owner-only (chmod 700)")
+    for i, p in enumerate(db_files(path)):
+        st = lstat_or_none(p)
+        if st is None:
+            if i == 0 and db_required:
+                raise HostedConfigError(f"No database at TRENOVAHEALTH_DB_PATH ({p})")
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            raise HostedConfigError(f"{p} is a symbolic link; the hosted database and its side files must be plain files")
+        if not stat.S_ISREG(st.st_mode):
+            raise HostedConfigError(f"{p} is not a file")
+        if loose(st):
+            raise HostedConfigError(f"{p} is readable by other users; it must be owner-only (chmod 600)")
+
+
+def tighten_private(path):
+    """Startup only (configure()): make the folder 0700 and the database and its side files 0600, with a warning for each
+    change, as scripts/backup_db.py does for its folder and copies. A file that is gone is skipped; a link is never
+    followed or changed. Anything that cannot be tightened (another owner, a read-only mount) is logged and left to
+    check_private(), which require_safe() runs next and which refuses the start."""
+    folder = Path(path).parent
+    for p in [folder] + db_files(path):
+        st = lstat_or_none(p)
+        if st is None or stat.S_ISLNK(st.st_mode) or not loose(st):
+            continue
+        want = 0o700 if p == folder else 0o600
+        try:
+            changed = chmod_nofollow(p, want)
+        except OSError as e:
+            log.error("%s is open to other users and cannot be made owner-only (%s)", p, e.strerror)
+            continue
+        if changed:
+            log.warning("%s was open to other users; it is now owner-only (%o)", p, want)
+
+
+def create_private(path):
+    """First run: create the database file empty, exclusively and owner-only (0600) BEFORE SQLite opens it, so a umask
+    such as 022 can never leave it world-readable (SQLite gives its side files the database's mode). O_EXCL and
+    O_NOFOLLOW: no existing file or link is written through. Same pattern as backup_db.exclusive_private_file()."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as e:
+        raise HostedConfigError(f"Could not create the hosted database at {path} ({e.strerror})")
+    os.close(fd)
+    os.chmod(path, 0o600)
+
+
 def require_safe(main):
     """Raise HostedConfigError unless the current configuration is safe for its mode. Cheap; called on every init().
 
@@ -71,6 +173,7 @@ def require_safe(main):
                                 "and remove TRENOVAHEALTH_DEMO_PASSCODE_HASH")
     if Path(main.DB).resolve() != path:
         raise HostedConfigError("Hosted mode must use TRENOVAHEALTH_DB_PATH as its database")
+    check_private(path, db_required=not create_allowed())   # DA-231; a missing file was refused above unless first run
 
 
 def configure(main):
@@ -78,14 +181,17 @@ def configure(main):
     if mode() == "hosted":
         main.DB = hosted_db_path(main.REPO_ROOT)
         existed = main.DB.exists()
+        tighten_private(main.DB)   # DA-231: before require_safe(), which refuses anything still open to others
         require_safe(main)   # before any connection: refuses a missing file unless this is the first run
         if not existed:
+            create_private(main.DB)   # 0600 before SQLite opens it
             log.warning("First run: creating and seeding a new hosted database at %s (%s=1). Remove %s once it exists.",
                         main.DB, CREATE_ENV, CREATE_ENV)
         elif create_allowed():
             log.warning("%s=1 is still set but the database exists; remove it, or a failed mount would start empty",
                         CREATE_ENV)
         harden(main.DB)
+        check_private(main.DB)   # the -wal and -shm files harden() made follow the database's 0600
     else:
         require_safe(main)
     return main.DB
