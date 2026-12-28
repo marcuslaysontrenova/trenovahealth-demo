@@ -8,6 +8,9 @@
    API sends no patient, booking, visit or queue number; reports are counts, with small counts suppressed by the server
    and shown exactly as sent ("<5", "Hidden"), never estimated. */
 
+// TH-D8-L2 (DA-274): core.js names the patient personas only; each hospital app names its own demo personas.
+Object.assign(PERSONA_NAMES,{'admin-north':'North hospital admin','admin-central':'Central hospital admin'});
+
 /* ---- Where things are. The page is at <site>/admin/; the site root holds the patient app and the shared files. ---- */
 const ADMIN_ROOT=(p=>{p=String(p||'/admin/').replace(/admin\/(index\.html)?$/,'');return p.endsWith('/')?p:p+'/'})(loc&&loc.pathname);
 // Where a signed-in non-admin belongs. The appointments app (/appointments/, ADR-0004 D4) is not built yet, so hospital

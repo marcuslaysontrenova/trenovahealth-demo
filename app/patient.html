@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
+<link rel="stylesheet" href="/ui/core.css">
+<header><div class="bar">
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
+<div><h1>TrenovaHealth</h1><p class="tagline" id="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
+<nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find a doctor</button><button id="nav-bookings" class="navlink" hidden>My appointments</button><button id="home-open" class="ghost" hidden>About TrenovaHealth</button>
+<details id="emergency" class="sos" data-no-boot><summary id="emergency-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Emergency</summary>
+<div class="sos-panel" role="region" aria-labelledby="sos-h">
+<h2 id="sos-h">In an emergency, call now</h2>
+<a class="call" id="call-911" href="tel:911"><span><b>911</b>National emergency hotline</span><span aria-hidden="true">Call</span></a>
+<p class="sub">Police, fire and medical emergencies, nationwide.</p>
+<a class="call" id="call-143" href="tel:143"><span><b>143</b>Philippine Red Cross</span><span aria-hidden="true">Call</span></a>
+<p class="sub">Ambulance and emergency help. Ask about any fee when you call.</p>
+<p class="note">TrenovaHealth does not send ambulances and cannot receive emergency calls or messages. Nothing on this panel is sent anywhere. Your city's rescue hotline will be listed here only after it has been checked against the city's own published number.</p>
+<p class="src">Sources: DILG Unified 911; Philippine Red Cross. Listed 25 Dec 2026, to be re-checked by a person before any real launch.</p>
+</div></details>
+<button id="theme" class="icon" aria-label="Switch to dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
+<div id="lang" class="lang" role="group" aria-label="Language" data-no-boot hidden><button id="lang-en" class="ghost" lang="en" aria-pressed="true" data-no-translate>English</button><span aria-hidden="true">|</span><button id="lang-fil" class="ghost" lang="fil" aria-pressed="false" data-no-translate>Filipino</button></div>
+</div><p id="lang-draft" class="lang-draft" hidden>Draft translation; tell us if something is unclear.</p></header><main>
+<section id="home" aria-label="About TrenovaHealth">
+<div class="hero"><div class="hero-text">
+<p class="eyebrow">Hospital appointments, made simple</p>
+<h2 class="hero-h">See open times. Hold one. <em>The hospital confirms.</em></h2>
+<p class="hero-p">TrenovaHealth shows participating hospitals, their doctors and the times they have published. Hold a time in a few taps; the hospital's scheduling staff confirm it, and you follow every booking in one place.</p>
+<div class="hero-ops"><button id="try-patient">Book an appointment</button><button id="try-how" class="secondary">How it works</button></div>
+<ul class="assure">
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Times published by the hospital</li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Confirmed by hospital staff</li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No paid rankings</li>
+</ul></div>
+<figure class="preview-ui" aria-label="Preview of the patient view, with sample data" role="img">
+<div class="pv pv-main" aria-hidden="true"><div class="row"><div class="av">DA</div><div class="who"><b>Dr. Demo A</b><span>Cardiology · Demo North Medical Center</span></div><span class="pill"><i></i>Confirmed</span></div>
+<div class="when"><span>Date <b>Tomorrow</b></span><span>Time <b>09:00</b></span><span>Fee <b>₱950</b></span></div></div>
+<div class="pv pv-side" aria-hidden="true"><h5>Open times · Pediatrics</h5><div class="times"><span>09:00</span><span class="on">10:30</span><span>14:00</span><span>15:30</span></div></div>
+</figure></div>
+<div class="band">
+<div class="home-sec"><h2 class="home-h">Find care by specialty</h2><p class="home-sub">Choose a specialty to see the hospitals and doctors that list it, with their open times and fees.</p>
+<div class="tiles">
+<button class="tile" id="spec-cardiology"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/><path d="M3.5 12h4l2-3 3 6 2-3h6"/></svg>Cardiology<span>Heart and blood vessels</span><em>View doctors →</em></button>
+<button class="tile" id="spec-pediatrics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/><path d="M10.5 8h.01M13.5 8h.01"/></svg>Pediatrics<span>Babies, children and teens</span><em>View doctors →</em></button>
+<button class="tile" id="spec-internal-medicine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v6a5 5 0 0 0 10 0V3"/><path d="M11 14v2a5 5 0 0 0 10 0v-2"/><circle cx="21" cy="12" r="1.5"/></svg>Internal Medicine<span>Adult check-ups and illness</span><em>View doctors →</em></button>
+<button class="tile" id="spec-all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M10 10h4M12 8v4M9 21v-4h6v4"/></svg>All hospitals<span>Browse every listing</span><em>Browse →</em></button>
+</div></div>
+<div class="home-sec"><h2 class="home-h" id="how-h">How it works</h2><p class="home-sub">Three steps, with the hospital in control of its own schedule.</p>
+<ol class="steps">
+<li><b>1</b><h3>Find a doctor</h3><p>Search by specialty or city. Hospitals list their own doctors, fees and times; TrenovaHealth does not rate or rank them.</p></li>
+<li><b>2</b><h3>Hold a time</h3><p>Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.</p></li>
+<li><b>3</b><h3>The hospital confirms</h3><p>The hospital's scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.</p></li>
+</ol></div>
+<div class="home-sec"><h2 class="home-h">Built for patients, kept up to date by hospitals</h2><p class="home-sub">Every doctor, profile, fee and open time you see is entered by the hospital's own team in the hospital portal. Each hospital sees only its own data.</p>
+<div class="roles">
+<div class="role feature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Find a doctor</button></div>
+</div></div>
+<div class="home-sec"><ul class="trust" aria-label="Our commitments">
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Private by design</b><span>Only your doctor and the hospital team handling your appointment see your name, never what you are being seen for. Hospital admins see no bookings.</span></div></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg><div><b>No paid rankings, ratings or reviews</b><span>Hospitals and doctors are listed alphabetically.</span></div></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18v10H3z"/><circle cx="12" cy="12" r="2.5"/></svg><div><b>Fees as each hospital lists them</b><span>HMO coverage is shown only when the hospital lists it.</span></div></li>
+</ul></div>
+</div>
+</section>
+
+<p class="notice"><strong>LOCAL SYNTHETIC DEMO.</strong> Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.</p>
+<p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
+<div id="workspace">
+<div id="views" class="views" role="group" aria-label="Choose a view"><button id="view-care" aria-pressed="true">Doctors and appointments</button><button id="view-queue" class="secondary" aria-pressed="false">OPD queue numbers</button></div>
+<div id="care">
+<section id="directory-section" aria-labelledby="dir-h"><div class="sec-h"><div><h2 id="dir-h">Hospitals and doctors</h2><p class="sub">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p></div></div><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
+<h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
+<section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
+<section id="hospital-section" aria-labelledby="hospital-h" hidden><div class="sec-h"><div><h2 id="hospital-h" tabindex="-1">Hospital page</h2><p class="sub">Listed by the hospital, not verified. TrenovaHealth does not check what a hospital writes here.</p></div></div><div id="hospital-page" class="profile"></div></section>
+<section id="appointments-section" aria-labelledby="appt-h"><div class="sec-h"><div><h2 id="appt-h">Available appointments</h2><p class="sub">Choose a day, then a time. Times are Manila time.</p></div></div><p id="focus" class="focus" hidden><span id="focus-text"></span><button id="focus-clear" class="secondary">Show all appointments</button></p><div id="days" class="days" role="group" aria-label="Choose a day"></div><div id="slots"></div></section>
+<section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">My appointments</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
+<section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
+<section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
+</div>
+<section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
+</div>
+<!-- ADR-0004 D2: the account comes after the doctors (the Account tab goes here) -->
+<div class="account" id="account" aria-label="Account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<p id="who" role="status" aria-live="polite">Not signed in.</p>
+<details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
+<form id="acct-form" class="acct-form" novalidate><h4>Your account</h4><p id="acct-note">The mobile number and password of your patient account.</p><label>Mobile number<input id="acct-login" autocomplete="username" maxlength="60" autocapitalize="none" spellcheck="false"></label><label>Password<input id="acct-password" type="password" autocomplete="current-password" maxlength="200"></label><button id="acct-signin" type="submit">Sign in with account</button></form>
+<form id="register-form" class="acct-form" novalidate><h4>New patient? Create an account</h4><p id="register-note">For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.</p><label>Full name<input id="reg-name" autocomplete="name" maxlength="80"></label><label>Mobile number<input id="reg-phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="0917 123 4567"></label><label>Password (10 or more characters)<input id="reg-password" type="password" autocomplete="new-password" maxlength="200"></label><button id="reg-submit" type="submit">Create account</button></form>
+</div></details>
+<form id="pw-form" class="acct-form" novalidate hidden><h4 id="pw-h">Change your password</h4><p id="pw-note">Other devices signed in to this account are signed out.</p><label>Current password<input id="pw-current" type="password" autocomplete="current-password" maxlength="200"></label><label>New password (10 or more characters)<input id="pw-new" type="password" autocomplete="new-password" maxlength="200"></label><button id="pw-submit" type="submit">Change password</button></form>
+<!-- ---- §16 Data rights (G7): the patient's own data. Names no doctor, specialty or other health detail. ---- -->
+<details id="data-panel" class="acct-panel" hidden><summary>Your data</summary><div class="acct-forms">
+<div class="acct-form"><h4>Download my data</h4><p>Everything TrenovaHealth holds about you, in one file: your account, bookings, waitlist, saved doctors, queue numbers, messages and your own activity log. The file is made on this device and saved here; keep it somewhere safe.</p><button id="data-download" type="button">Download my data</button></div>
+<form id="delete-form" class="acct-form" novalidate hidden><h4>Delete my account</h4><p>This cannot be undone. Download your data first if you want a copy. Cancel any current booking or queue number before you delete.</p>
+<ul><li><strong>Erased:</strong> your name, mobile number and password, your waitlist, saved doctors and messages. You are signed out everywhere.</li><li><strong>Kept without your name or number:</strong> your past bookings and queue numbers, because hospitals need to count visits. Nothing links them to you.</li></ul>
+<label>Password<input id="delete-password" type="password" autocomplete="current-password" maxlength="200"></label><label>Type DELETE to confirm<input id="delete-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><button id="delete-submit" type="submit" class="danger">Delete my account</button></form>
+<p id="delete-persona" class="acct-form" hidden>Demo personas cannot be deleted. Create an account to try deleting one.</p>
+</div></details>
+</div>
+<footer><span>TrenovaHealth MVP · HMO coverage is shown only as each hospital lists it.</span> <a id="for-hospitals" href="portal/">For hospitals</a></footer></main>
+<nav id="tabbar" class="tabbar" aria-label="App">
+<button id="tab-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+<button id="tab-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find care</button>
+<button id="tab-bookings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span id="tab-bookings-t">My appointments</span></button>
+<button id="tab-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</button>
+</nav>
+<script src="/ui/core.js"></script><script src="/ui/booking.js"></script><script src="/ui/patient.js"></script>
+<script>
+async function start(){
+  const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
+  showWho();clearWorkspace('Loading…');
+  try{const h=await call('/health');if(h.ok&&h.v.auth_mode){authMode=h.v.auth_mode;
+    demoPersonas=h.v.demo_personas!==false;registrationOpen=h.v.registration_open===true}}catch(e){}
+  $('passcode-wrap').hidden=authMode!=='hosted'||!demoPersonas;
+  if(!demoPersonas)$('acct-panel').open=true;   // DA-152: accounts are the only way in
+  accountForms();
+  if(seq!==signinSeq)return;
+  const s=await call('/session').catch(()=>({ok:false,v:{}}));
+  if(seq!==signinSeq)return;
+  // A hospital account's session is signed out by showWho(), never restored here (TH-D8-L2).
+  if(s.ok){session=s.v;if(PERSONA_NAMES[s.v.persona])$('persona').value=s.v.persona;showWho();return refresh()}
+  if(authMode==='local')return signIn($('persona').value);   // the local demo opens signed in as the first persona
+  signedOut('Sign in required. '+signInPrompt());$('msg').className='';
+}
+start();
+</script></html>

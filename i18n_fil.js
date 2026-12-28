@@ -69,6 +69,28 @@
     'Browse →': 'Tingnan →',
     'Three steps, with the hospital in control of its own schedule.': 'Tatlong hakbang, at ang ospital ang may hawak ng sarili nitong iskedyul.',
     'Find a doctor': 'Maghanap ng doktor',
+    // ---- TH-D8-L2: the patient app (views, the hospital page, patient-only sign-in)
+    'My appointments': 'Aking mga appointment',
+    'The mobile number and password of your patient account.': 'Ang mobile number at password ng iyong account bilang pasyente.',
+    'Choose a view': 'Pumili ng view',
+    'Doctors and appointments': 'Mga doktor at appointment',
+    'Hospital page': 'Pahina ng ospital',
+    'Listed by the hospital, not verified. TrenovaHealth does not check what a hospital writes here.':
+      'Inilista ng ospital, hindi beripikado. Hindi sinusuri ng TrenovaHealth ang isinusulat ng ospital dito.',
+    'This is the patient app. Hospital accounts sign in through "For hospitals" at the foot of this page.':
+      'Ito ang app para sa mga pasyente. Ang mga account ng ospital ay nagsa-sign in sa "Para sa mga ospital" sa ibaba ng pahinang ito.',
+    'Loading the hospital page…': 'Nilo-load ang pahina ng ospital…',
+    'This hospital page could not be loaded.': 'Hindi ma-load ang pahina ng ospital na ito.',
+    'Address or directions': 'Address o direksiyon',
+    'Contact number': 'Numero ng contact',
+    'Visiting hours': 'Oras ng pagbisita',
+    'The hospital has not written a description yet.': 'Wala pang isinusulat na paglalarawan ang ospital.',
+    'The hospital has not listed any services yet.': 'Wala pang nakalistang serbisyo ang ospital.',
+    'Ask the hospital about this service. It cannot be booked in this app.': 'Magtanong sa ospital tungkol sa serbisyong ito. Hindi ito mabu-book sa app na ito.',
+    'Close hospital page': 'Isara ang pahina ng ospital',
+    'Services': 'Mga serbisyo',
+    'The hospital has not updated this page yet.': 'Hindi pa ina-update ng ospital ang pahinang ito.',
+    'Listed by the hospital, not verified': 'Inilista ng ospital, hindi beripikado',
     'Search by specialty or city. Hospitals list their own doctors, fees and times; TrenovaHealth does not rate or rank them.':
       'Maghanap ayon sa espesyalidad o lungsod. Ang mga ospital ang naglilista ng sarili nilang mga doktor, bayad at oras; hindi sila nire-rate o niraranggo ng TrenovaHealth.',
     'Hold a time': 'Mag-hold ng oras',
@@ -88,6 +110,9 @@
     'Go to the hospital portal': 'Pumunta sa hospital portal',
     'Our commitments': 'Ang aming mga pangako',
     'Private by design': 'Pribado mula sa disenyo',
+    // DA (TH-D8-L2): the patient app's privacy line, true to §2.7 (the desk sees a name on confirmed visits, DA-206).
+    'Only your doctor and the hospital team handling your appointment see your name, never what you are being seen for. Hospital admins see no bookings.':
+      'Ang iyong doktor at ang team ng ospital na humahawak sa iyong appointment lamang ang nakakakita ng iyong pangalan, hindi kailanman kung para saan ka magpapatingin. Walang nakikitang booking ang mga hospital admin.',
     'Staff confirm bookings without seeing who the patient is; admins see no bookings.':
       'Kinukumpirma ng staff ang mga booking nang hindi nakikita kung sino ang pasyente; walang booking na nakikita ang mga admin.',
     'No paid rankings, ratings or reviews': 'Walang bayad na ranggo, rating o review',
@@ -241,6 +266,11 @@
     'by TrenovaHealth. Deactivate a doctor here to hide them from patients and keep their history. To remove a doctor, or edit your hospital page and services, use the':
       'ng TrenovaHealth. I-deactivate dito ang doktor para maitago sila sa mga pasyente at mapanatili ang kanilang kasaysayan. Para mag-alis ng doktor, o mag-edit ng page at mga serbisyo ng inyong ospital, gamitin ang',
     'hospital admin app': 'app ng admin ng ospital',
+    "Appointments desks and doctors' secretaries now have their own": 'May sarili nang app ang mga appointments desk at ang mga sekretarya ng doktor:',
+    'appointments app': 'app ng mga appointment',
+    '. These screens stay here for now.': '. Nananatili muna rito ang mga screen na ito.',
+    'The hospital apps:': 'Ang mga app ng ospital:',
+    "(appointments desks and doctors' secretaries) ·": '(mga appointments desk at sekretarya ng doktor) ·',
     'Staff accounts': 'Mga account ng staff',
     "Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.":
       'Mga sign-in account para sa scheduling staff ng inyong ospital at mga sekretarya ng doktor. Hindi kailanman ipinapakita rito ang mga account ng pasyente.',
@@ -455,6 +485,10 @@
     [/^(Saved|Save) (.+) \(only you can see your saved doctors\)$/,
       (m, s, who) => (s === 'Saved' ? 'Naka-save: ' : 'I-save ang ') + who + ' (ikaw lamang ang nakakakita ng iyong mga naka-save na doktor)'],
     [/^View profile of (.+) at (.+)$/, 'Tingnan ang profile ni $1 sa $2'],
+    [/^Hospital page of (.+): its services and contact details$/, 'Pahina ng ospital ng $1: ang mga serbisyo at contact details nito'],
+    [/^Where and when: (.+)$/, 'Saan at kailan: $1'],
+    [/^How to avail: (.+)$/, 'Paano makakuha: $1'],
+    [/^Updated by the hospital (\d\d [A-Z][a-z]{2} \d{4})\.$/, 'In-update ng ospital noong $1.'],
     [/^Listed by (.+?)(?:, updated (\d\d [A-Z][a-z]{2} \d{4}))?\. The hospital wrote this profile; TrenovaHealth does not verify credentials\.$/,
       (m, by, d) => 'Inilista ng ' + by + (d ? ', na-update noong ' + d : '') + '. Ang ospital ang sumulat ng profile na ito; hindi bine-verify ng TrenovaHealth ang mga kredensiyal.'],
     [/^Listed by (.+?)(?:, updated (\d\d [A-Z][a-z]{2} \d{4}))?( · HMO coverage: Not verified)?$/,

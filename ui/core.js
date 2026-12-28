@@ -32,8 +32,8 @@ const asSession=v=>v&&v.role==='secretary'&&v.scope==='hospital'?{...v,role:'des
 let authMode='local';  // from GET /health; hosted mode asks for the demo passcode
 let demoPersonas=true, registrationOpen=true;   // from GET /health (§2.8, DA-152)
 let signinSeq=0, signinChain=Promise.resolve();
-// DA-211: every demo persona has its name here, so no one reads "Signed in as your account".
-const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B','desk-north':'North appointments desk','desk-central':'Central appointments desk','admin-north':'North hospital admin','admin-central':'Central hospital admin','secretary-north':'North doctor\'s secretary','doctor-north':'North doctor (Dr. Demo A)'};
+// DA-211: every demo persona has its name here (the hospital personas' names are in desk.js, DA-274), so no one reads "Signed in as your account".
+const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B'};
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
 async function call(path,method='GET',body,expect){
   // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this

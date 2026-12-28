@@ -526,12 +526,14 @@ async def local_only(request: Request, call_next):
     # or a proxy, must never keep a copy, so nothing this server sends may be stored (contract §2.7).
     response.headers["Cache-Control"]="no-store"
     return response
+# §3, ADR-0004 D2 (TH-D8-L2): the patient app. It loads patient code only (tests/test_patient_bundle.py).
 @app.get("/",response_class=HTMLResponse)
-def home(): return Path(__file__).with_name("index.html").read_text()
-# §3: the hospital portal is the same page opened at the hospital door (DA-107). It holds no data; every API call
-# it makes is checked by role on the server exactly as from the patient site.
+def home(): return Path(__file__).with_name("patient.html").read_text()
+# §3: the hospital door (DA-107): the temporary hospital page (app/index.html) until the hospital apps have their own
+# entries (TH-D8-L3b, L4b; removed in L5). Neither page holds data; every API call either makes is checked by role on
+# the server exactly as from the other.
 @app.get("/portal/",response_class=HTMLResponse)   # "/portal" redirects here (redirect_slashes)
-def portal(): return home()
+def portal(): return Path(__file__).with_name("index.html").read_text()
 @app.get("/health")
 def health():
     init()

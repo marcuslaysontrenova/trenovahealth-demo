@@ -314,3 +314,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 #templates>*,#generate>*,#cancel-day>*,#verify-week>*{max-width:100%;overflow-wrap:anywhere}
 #templates fieldset{min-width:0;border:1px solid var(--line,#ccd);border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px}
 #templates fieldset label{display:inline-flex;align-items:center;gap:4px}
+/* TH-D8-L2: the patient app's two views (doctors and appointments; OPD queue numbers) and the hospital page's services */
+.views{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px;scroll-margin-top:calc(var(--header-h,64px) + 8px)}
+.services{display:grid;gap:10px}
+footer a{color:inherit}

@@ -1,7 +1,7 @@
 {
-  "build": "e64617c",
-  "build_order": 1798488482,
-  "built_at": "2026-12-28T20:08:03Z",
+  "build": "a1cabe6",
+  "build_order": 1798489849,
+  "built_at": "2026-12-28T20:30:49Z",
   "pyodide": "0.27.7",
   "pyodide_packages": [
     "annotated-types",
@@ -26,7 +26,8 @@
     "hosted.py",
     "jobs.py",
     "channels.py",
-    "index.html"
+    "index.html",
+    "patient.html"
   ],
   "download_mb": 20
 }
