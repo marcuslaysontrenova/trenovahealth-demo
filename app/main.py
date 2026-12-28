@@ -133,6 +133,7 @@ def init():
                 if s.execute("INSERT OR IGNORE INTO hospitals(id,name,city) VALUES(?,?,?)",row).rowcount==1 and row[0]=='central':
                     s.execute("UPDATE hospitals SET booking_mode='request' WHERE id='central'")   # §6a demo: both modes visible
             migrate_accounts(s)   # §2.8: after the hospitals, which staff and admin accounts belong to
+            migrate_hospital_onboarding(s)   # §20: after the seed hospitals, so they count as set up
             now=time.time()
             for row in [('slot-1','north','Dr. Demo A','Cardiology','Tomorrow 09:00',950,'unknown',now),('slot-2','central','Dr. Demo B','Cardiology','Tomorrow 10:30',800,'unknown',now),('slot-3','east','Dr. Demo C','Internal Medicine','Tomorrow 11:00',700,'unknown',now),('slot-stale','north','Dr. Demo D','Pediatrics','Tomorrow 14:00',900,'unknown',now-STALE_AFTER-10)]:
                 cur=s.execute("INSERT OR IGNORE INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated) VALUES(?,?,?,?,?,?,?,?)",row)
@@ -537,6 +538,7 @@ def hospitals(city:str=Filter(),specialty:str=Filter(),id=Depends(identity)):
     for h in hosp:
         mine=[s for s in slots_all if s["hospital_id"]==h["id"]]
         listed=[a for a in roster if a["hospital_id"]==h["id"]]
+        if not listed: continue   # §20: a hospital with no active doctor is not listed (nothing to book; still being set up)
         if not contains(h["city"],city): continue
         # §10.7: the specialty filter matches the hospital's active roster, not its slots.
         if specialty and not any(contains(a["specialty"],specialty) for a in listed): continue
@@ -834,7 +836,7 @@ def put_booking_settings(body:BookingSettingsIn,id=Depends(identity)):
     waiting keeps its deadline, and nothing already confirmed changes."""
     actor,tenant=admin_only(id); init()
     with booking_operation() as c:
-        c.execute("UPDATE hospitals SET booking_mode=?,confirm_window_h=? WHERE id=?",(body.mode,body.confirm_window_hours,tenant))
+        c.execute("UPDATE hospitals SET booking_mode=?,confirm_window_h=?,mode_confirmed=? WHERE id=?",(body.mode,body.confirm_window_hours,time.time(),tenant))   # §20
         audit(c,actor,"booking_settings",tenant)
         return booking_settings_view(c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone())
 # ---- Staff schedule (contract §9, TH-D4-C1). Own hospital only; every write audited and refreshes freshness.
@@ -2217,6 +2219,100 @@ def jobs_status(id=Depends(identity)):
 I18N_FIL=Path(__file__).with_name("i18n_fil.js")
 @app.get("/i18n_fil.js")
 def i18n_fil(): return Response(I18N_FIL.read_text(encoding="utf-8"),media_type="text/javascript; charset=utf-8")
+# ---- §20 Hospital onboarding (G12): an operator script adds a hospital; its admin sees what is left to set up ----
+# There is deliberately no web route that creates a hospital (least privilege): the owner runs scripts/add_hospital.py.
+# §15's clinic body and rules live here (moved from §15) so that §20's admin add and §15's desk edit share them.
+class ClinicIn(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str=Field(min_length=1,max_length=80)
+    weekdays:list[int]=Field(min_length=1,max_length=7)
+    capacity:int=Field(ge=1,le=500)
+    walk_in_reserve:int=Field(ge=0,le=500)
+    opens_at:str=Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    requirements:str=Field(default="",max_length=600)
+def check_clinic(body):
+    """§15 clinic rules, shared by the desk's edit and the admin's add (§20): returns (name, weekdays text)."""
+    if body.walk_in_reserve>body.capacity: fail(422,"walk_in_reserve cannot exceed capacity")
+    if any(d<1 or d>7 for d in body.weekdays): fail(422,"weekdays are 1 (Monday) to 7 (Sunday)")
+    name=" ".join(body.name.split())
+    if not name: fail(422,"Name is required")
+    return name,",".join(str(d) for d in sorted(set(body.weekdays)))
+HOSPITAL_KINDS=("private","government")   # §20: a government hospital also needs an OPD clinic (§15)
+HOSPITAL_ID_RE=re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")   # GET /hospitals/{id}/clinics takes at most 40
+def migrate_hospital_onboarding(c):
+    """§20, idempotent: the hospital's kind, and when its admin last saved the booking mode (§6a). Hospitals that
+    existed before this column count as confirmed (backfilled once, when the column is added); a hospital the operator
+    adds starts unconfirmed, so a default is never shown as the hospital's own choice."""
+    cols={r["name"] for r in c.execute("PRAGMA table_info(hospitals)")}
+    if "kind" not in cols:
+        c.execute("ALTER TABLE hospitals ADD COLUMN kind TEXT NOT NULL DEFAULT 'private' CHECK(kind IN ('private','government'))")
+    if "mode_confirmed" not in cols:
+        c.execute("ALTER TABLE hospitals ADD COLUMN mode_confirmed REAL")
+        c.execute("UPDATE hospitals SET mode_confirmed=? WHERE mode_confirmed IS NULL",(time.time(),))
+def hospital_slug(name):
+    """§20: the hospital id is a slug of its name, cut to 40 characters (never ending in a dash)."""
+    return re.sub(r"[^a-z0-9]+","-",(name or "").lower()).strip("-")[:40].strip("-")
+def can_sign_in_staff(c,tenant):
+    """At least one enabled scheduling-staff account that can actually sign in: its own password, or a seeded demo
+    persona while personas are on (§2.2)."""
+    for r in c.execute("SELECT id,login,password_hash,created_by FROM accounts WHERE role='staff' AND tenant=? AND disabled=0",(tenant,)):
+        if r["login"] and r["password_hash"]: return True
+        if r["created_by"]=="seed" and demo_personas_on(): return True
+    return False
+def setup_checklist(c,tenant):
+    """§20: what the hospital still needs before patients can use it, computed from the data on every request.
+    Counts and yes/no only: no patient, booking or person appears here (§2.7)."""
+    h=c.execute("SELECT * FROM hospitals WHERE id=?",(tenant,)).fetchone()
+    gov=h["kind"]=="government"
+    doctors=c.execute("SELECT count(*) FROM affiliations WHERE hospital_id=? AND active=1",(tenant,)).fetchone()[0]
+    times=c.execute("SELECT count(*) FROM slots s JOIN affiliations a ON a.hospital_id=s.hospital_id AND a.physician_id=s.physician_id "
+                    "WHERE s.hospital_id=? AND a.active=1 AND s.withdrawn IS NULL AND s.starts_at IS NOT NULL AND "+upcoming_sql("s.starts_at"),(tenant,time.time())).fetchone()[0]
+    clinics=c.execute("SELECT * FROM opd_clinics WHERE hospital_id=?",(tenant,)).fetchall()
+    # §19 (G10): an enabled doctor account linked to an active doctor on this roster. Optional (lead's call on #120).
+    doctor_logins=c.execute("SELECT count(*) FROM doctor_accounts d JOIN accounts u ON u.id=d.account_id JOIN affiliations a ON "
+                            "a.hospital_id=d.hospital_id AND a.physician_id=d.physician_id WHERE d.hospital_id=? AND u.disabled=0 AND a.active=1",
+                            (tenant,)).fetchone()[0]
+    dated=bool(clinics) and not any(clinic_view(c,cl)["requirements_stale"] for cl in clinics)
+    item=lambda key,label,done,required,screen,who,how:{"key":key,"label":label,"done":bool(done),"required":required,
+                                                     "fix":{"screen":screen,"who":who,"how":how}}
+    items=[
+        item("doctor","At least one active doctor on the roster",doctors>0,True,"roster-section","admin",
+             "Add a doctor under Doctor roster. Until then, patients cannot find your hospital."),
+        item("times","Appointment times published",times>0,True,"schedule-section","staff",
+             "Scheduling staff publish times on their Schedule screen."),
+        item("booking_mode","How bookings are confirmed: chosen and saved",h["mode_confirmed"] is not None,True,"booking-settings","admin",
+             "Choose automatic or requests under How bookings are confirmed, then save."),
+        item("staff","At least one scheduling staff account",can_sign_in_staff(c,tenant),True,"accounts-section","admin",
+             "Create a scheduling staff account under Staff accounts."),
+        item("doctor_accounts","Doctor accounts (optional: doctors see their own patients)",doctor_logins>0,False,"accounts-section","admin",
+             "Create a doctor account under Staff accounts and choose the doctor from your roster. The desk works without one."),
+        item("opd_clinic","OPD clinic set up"+("" if gov else " (optional for private hospitals)"),clinics,gov,"clinics-section","admin",
+             "Add your first OPD clinic on the OPD clinics screen. Scheduling staff then run its daily numbers, and can change its settings, on their OPD desk screen."),
+        item("requirements","What patients must bring: written and dated"+("" if gov or clinics else " (only if you run an OPD clinic)"),dated,
+             gov or bool(clinics),"queue-section","staff",
+             f"Write it when you add the clinic, or scheduling staff keep it on the OPD desk screen. A list older than {REQUIREMENTS_STALE_DAYS} days counts as not done."),
+    ]
+    return {"hospital_id":h["id"],"hospital":h["name"],"kind":h["kind"],"ready":all(i["done"] for i in items if i["required"]),"items":items}
+@app.get("/admin/setup")
+def admin_setup(id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    with tx() as c: return setup_checklist(c,tenant)
+# Codex P2 on #120: a new (government) hospital had no way to create its first OPD clinic; the desk only edits existing
+# ones. Setting up is the admin's job, so the admin adds a clinic; the desk then runs it (§15) and edits it as before.
+@app.post("/admin/clinics",status_code=201)
+def admin_add_clinic(body:ClinicIn,id=Depends(identity)):
+    actor,tenant=admin_only(id); init()
+    name,days=check_clinic(body)
+    with booking_operation() as c:
+        if any(" ".join(r["name"].split()).lower()==name.lower() for r in c.execute("SELECT name FROM opd_clinics WHERE hospital_id=?",(tenant,))):
+            fail(409,"This hospital already has a clinic with this name")
+        cid=f"opd-{tenant}-{secrets.token_hex(4)}"; now=time.time(); req_text=body.requirements.strip()
+        c.execute("INSERT INTO opd_clinics(id,hospital_id,name,weekdays,capacity,walk_in_reserve,opens_at,requirements,updated,updated_by,"
+                  "requirements_updated,requirements_updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (cid,tenant,name,days,body.capacity,body.walk_in_reserve,body.opens_at,req_text,now,actor,now,actor))
+        audit(c,actor,"clinic_created",cid)
+        if req_text: audit(c,actor,"clinic_requirements_changed",cid)
+        return clinic_view(c,get_clinic(c,cid),manila_today())
 
 # ---- §15 Virtual OPD queue (government hospitals, PGH study P2) ----
 SEED_CLINICS=[
@@ -2319,14 +2415,6 @@ class TicketIn(BaseModel):
     clinic_id:str=Field(min_length=1,max_length=80)
     date:str=Field(min_length=10,max_length=10)
     idempotency_key:str=Field(min_length=1,max_length=80)
-class ClinicIn(BaseModel):
-    model_config=ConfigDict(extra="forbid")
-    name:str=Field(min_length=1,max_length=80)
-    weekdays:list[int]=Field(min_length=1,max_length=7)
-    capacity:int=Field(ge=1,le=500)
-    walk_in_reserve:int=Field(ge=0,le=500)
-    opens_at:str=Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
-    requirements:str=Field(default="",max_length=600)
 ClinicId=PathParam(min_length=1,max_length=80)
 TicketId=PathParam(min_length=1,max_length=80)
 @app.get("/hospitals/{hospital_id}/clinics")
@@ -2390,10 +2478,7 @@ def staff_clinic(c,tenant,clinic_id):
 @app.put("/staff/queue/clinics/{clinic_id}")
 def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends(identity)):
     actor,tenant=staff_only(id); init()
-    if body.walk_in_reserve>body.capacity: fail(422,"walk_in_reserve cannot exceed capacity")
-    if any(d<1 or d>7 for d in body.weekdays): fail(422,"weekdays are 1 (Monday) to 7 (Sunday)")
-    name=" ".join(body.name.split())
-    if not name: fail(422,"Name is required")
+    name,days=check_clinic(body)
     with booking_operation() as c:
         ex=c.execute("SELECT hospital_id FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
         if ex and ex["hospital_id"]!=tenant: fail(404,"Clinic not found")
@@ -2402,7 +2487,6 @@ def put_clinic(body:ClinicIn,response:Response,clinic_id:str=ClinicId,id=Depends
             for r in c.execute("SELECT DISTINCT day FROM queue_tickets WHERE clinic_id=? AND day>=? ORDER BY day",(clinic_id,manila_today().isoformat())):
                 a,w=queue_counts(c,clinic_id,r["day"]); need=a+max(body.walk_in_reserve,w)
                 if body.capacity<need: fail(409,f"Numbers are already issued for {r['day']}: capacity must be at least {need} with this walk-in reserve")
-        days=",".join(str(d) for d in sorted(set(body.weekdays)))
         req_text=body.requirements.strip(); now=time.time()
         old_req=c.execute("SELECT requirements,requirements_updated,requirements_updated_by FROM opd_clinics WHERE id=?",(clinic_id,)).fetchone()
         # §15.1: the requirements date moves only when the text changes, so a capacity edit never makes old

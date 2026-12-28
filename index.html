@@ -134,6 +134,8 @@ button.save[aria-pressed=true]{background:var(--surface);color:var(--brand);bord
 .avatar svg{width:24px;height:24px}
 .unverified{color:var(--muted)}
 /* Rows: appointments, bookings, schedule, roster */
+#staff-add label,#staff-add select{max-width:100%;min-width:0}   /* G3 account-type options are long: no 375 px overflow */
+.setup-list{list-style:none;padding:0;margin:0}.setup-list li{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}.setup-list li.done{opacity:.8}.setup-list h3{margin:0 0 4px;font-size:16px}.setup-list p{margin:4px 0}.setup-list li{overflow-wrap:anywhere}.setup-list button{max-width:100%;white-space:normal}.setup-clinic input,.setup-clinic textarea,.setup-clinic label{max-width:100%;min-width:0}.admin-clinic-list li{overflow-wrap:anywhere}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;gap:16px;align-items:center;justify-content:space-between;margin:10px 0;box-shadow:var(--shadow)}
 .doctor-time,.doctor-time>p{min-width:0;max-width:100%;overflow-wrap:anywhere}   /* §19 read-only times fit 375 px with wide fonts */
 .item h3,.item h4{margin:0 0 4px;font-size:16px}
@@ -402,6 +404,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 </div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
+<section id="setup-section" aria-labelledby="setup-h" hidden><div class="sec-h"><div><h2 id="setup-h">Finish setting up your hospital</h2><p class="sub" id="setup-sub">Patients can find your hospital as soon as one doctor is active, and can book any times you publish. Finish these steps first, so that patients who find you can be served. This list checks your hospital's data each time you open it.</p></div></div><ol id="setup-list" class="setup-list"></ol></section>
 <section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><div id="bookings"></div></section>
 <section id="doctor-times-section" aria-labelledby="doctor-times-h" hidden><div class="sec-h"><div><h2 id="doctor-times-h">Your published times</h2><p class="sub">Times your hospital has published for you, today and later. The hospital's scheduling staff change them.</p></div></div><div id="doctor-times"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
@@ -409,6 +412,7 @@ a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:4
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="accounts-section" aria-labelledby="accounts-h" hidden><div class="sec-h"><div><h2 id="accounts-h">Staff accounts</h2><p class="sub">Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.</p></div></div><div id="staff-add" class="form"></div><div id="staff-accounts"></div></section>
 <section id="reports-section" aria-labelledby="reports-h" hidden><div class="sec-h"><div><h2 id="reports-h">Reports</h2><p class="sub">Your hospital's own numbers, for planning and for reporting to others. Counts only: no patient is ever named or linked.</p></div></div><div id="report-form" class="form"></div><div id="report-out"></div><div id="audit-out"></div></section>
+<section id="clinics-section" aria-labelledby="clinics-h" hidden><div class="sec-h"><div><h2 id="clinics-h">OPD clinics</h2><p class="sub">Your hospital's OPD clinics, as patients see them. Add a clinic here; your scheduling staff then run its daily numbers and change its settings on their OPD desk screen.</p></div></div><div id="admin-clinics"></div><div id="clinic-add" class="form"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="templates" class="form"></div><div id="generate" class="form"></div><div id="verify-week" class="form"></div><div id="cancel-day" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
 <section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
@@ -506,6 +510,8 @@ function clearWorkspace(text){
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
   $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('reports-section').hidden=true;$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
+  $('setup-section').hidden=true;$('setup-list').replaceChildren();   // §20
+  $('clinics-section').hidden=true;$('admin-clinics').replaceChildren();$('clinic-add').replaceChildren();   // §20, Codex on #120
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('doctor-times').replaceChildren();$('doctor-times-section').hidden=true;
@@ -1290,7 +1296,7 @@ async function loadQueue(ctx,quiet=false){
       queueNotice('You see numbers and references only, never who holds a number. Check a patient in by the reference they show. Walk-in numbers store no name: write the number down for the patient.');
       const clinics=await req(ctx,'/hospitals/'+ctx.tenant+'/clinics');
       if(!latest())return;
-      if(!clinics.length){$('queue-mine').replaceChildren(el('p','No OPD clinics are set up for your hospital yet.'));return}
+      if(!clinics.length){$('queue-mine').replaceChildren(el('p','No OPD clinics are set up for your hospital yet. Ask your hospital admin to add one; you can then run its numbers and change its settings here.'));return}
       if(!queueClinic||queueClinic.persona!==ctx.persona||!clinics.some(c=>c.id===queueClinic.id))queueClinic={persona:ctx.persona,id:clinics[0].id,date:manilaDay()};
       if(![manilaDay(),manilaDay(1)].includes(queueClinic.date))queueClinic.date=manilaDay();
       const q=await req(ctx,'/staff/queue?clinic_id='+encodeURIComponent(queueClinic.id)+'&date='+queueClinic.date);
@@ -1647,6 +1653,61 @@ function renderReportForm(ctx){
   f.append(el('h3','Choose the days'),el('p','Up to 92 days, in Manila time. Counts only: no patient is named. If any count in a block is from 1 to 4, the whole block shows as "Hidden".'),
     field('From',from),field('To',to),go);
 }
+/* ---- §20 Hospital set-up checklist (G12): computed by the server from the hospital's data; shown until ready ---- */
+const SETUP_SCREENS={'roster-section':'Doctor roster','booking-settings':'How bookings are confirmed','accounts-section':'Staff accounts','clinics-section':'OPD clinics'};
+function renderSetup(ctx,v){
+  const list=$('setup-list');list.replaceChildren();
+  if(v.ready){$('setup-section').hidden=true;return}
+  $('setup-section').hidden=false;
+  for(const i of v.items){
+    const li=el('li','');li.className=i.done?'done':'todo';
+    li.append(el('h3',(i.done?'Done: ':'To do: ')+i.label),el('p',i.done?'Done.':(i.required?'Required. ':'Optional. ')+i.fix.how));
+    if(!i.done&&i.fix.who==='staff')li.append(el('p','Your scheduling staff do this step. If you have none yet, create a staff account first.'));
+    if(!i.done&&i.fix.who==='admin'&&SETUP_SCREENS[i.fix.screen]){
+      const b=el('button','Go to '+SETUP_SCREENS[i.fix.screen]);b.className='secondary';b.onclick=()=>toApp(i.fix.screen);li.append(b);
+    }
+    list.append(li);
+  }
+}
+// §20: the admin adds an OPD clinic (POST /admin/clinics). The desk runs it and edits it afterwards (§15).
+function addClinicForm(ctx){
+  const f=el('div','');f.className='clinic-settings setup-clinic';
+  const name=input('text','',{maxlength:'80'});
+  const days=WEEKDAYS.map((n,i)=>{const b=input('checkbox','',{'aria-label':'Clinic runs on '+n});b.checked=i<5;return [b,n]});
+  const dayBox=el('fieldset','');dayBox.append(el('legend','Days the clinic runs'));
+  for(const [b,n] of days){const l=el('label','');l.append(b,el('span',n));dayBox.append(l)}
+  const cap=input('number','20',{min:'1',max:'500'}),res=input('number','5',{min:'0',max:'500'}),opens=input('time','18:00');
+  const reqs=el('textarea','');reqs.setAttribute('maxlength','600');
+  f.append(el('h4','Add an OPD clinic'),field('Clinic name (for example, Cardiology OPD)',name),dayBox,
+    field('Numbers per day',cap),field('Numbers kept for walk-ins (not given out in the app)',res),
+    field('Numbers open at (Manila time, the day before)',opens),
+    field('What patients must bring (shown to patients with today\'s date)',reqs),
+    action(ctx,'Add clinic',async()=>{
+      if(!name.value.trim())throw Error('Enter the clinic name.');
+      const c=await req(ctx,'/admin/clinics','POST',{name:name.value,weekdays:days.map(([b],i)=>b.checked?i+1:0).filter(Boolean),
+        capacity:Number(cap.value),walk_in_reserve:Number(res.value),opens_at:opens.value,requirements:reqs.value});
+      return 'Added '+c.name+'. Your scheduling staff run its numbers on their OPD desk screen.'}));
+  return f;
+}
+// Codex on #120 (second P2): the add form lives in its own admin panel, so it stays when the checklist is ready and hidden
+// (a private hospital is ready without a clinic). The list is the public clinic view (§15): no tickets, people or counts.
+function renderAdminClinics(ctx,clinics){
+  const box=$('admin-clinics');box.replaceChildren();
+  if(!clinics.length)box.append(el('p','Your hospital has no OPD clinics yet.'));
+  else{const ul=el('ul','');ul.className='admin-clinic-list';
+    for(const c of clinics)ul.append(data(el('li',c.name+': '+c.weekdays.map(d=>WEEKDAYS[d-1]).join(', ')+'; '+c.capacity+' numbers a day, '+c.walk_in_reserve+' kept for walk-ins.')));   // §21: the clinic name is data
+    box.append(ul)}
+  $('clinic-add').replaceChildren(addClinicForm(ctx));
+}
+async function loadAdminClinics(ctx){
+  $('admin-clinics').replaceChildren(el('p','Loading clinics…'));$('clinic-add').replaceChildren();
+  try{const v=await req(ctx,'/hospitals/'+encodeURIComponent(ctx.tenant)+'/clinics');if(current(ctx))renderAdminClinics(ctx,v)}
+  catch(e){if(current(ctx)&&!(e instanceof SignedOut)){$('admin-clinics').replaceChildren(el('p','Your clinics could not be loaded.'));$('clinic-add').replaceChildren(addClinicForm(ctx))}}
+}
+async function loadSetup(ctx){
+  try{const v=await req(ctx,'/admin/setup');if(current(ctx))renderSetup(ctx,v)}
+  catch(e){if(current(ctx)&&!(e instanceof SignedOut)){$('setup-section').hidden=false;$('setup-list').replaceChildren(el('li','The set-up checklist could not be loaded.'))}}
+}
 
 /* ---- Page ---- */
 let sideLoads=[];
@@ -1685,8 +1746,10 @@ async function refresh(successMessage=''){
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   $('accounts-section').hidden=r!=='admin';
   $('reports-section').hidden=r!=='admin';$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;
+  $('clinics-section').hidden=r!=='admin';$('admin-clinics').replaceChildren();$('clinic-add').replaceChildren();   // §20: always there for admins, ready or not
+  $('setup-section').hidden=true;$('setup-list').replaceChildren();   // §20: shown again only for an admin whose hospital is not ready
   // Admins: one roster request serves both the roster and the secretaries' doctor choices.
-  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);renderReportForm(ctx);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
+  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadSetup(ctx);loadAdminClinics(ctx);loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);renderReportForm(ctx);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
     if(!current(ctx))return;
