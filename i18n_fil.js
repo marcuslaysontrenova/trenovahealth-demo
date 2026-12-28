@@ -227,6 +227,9 @@
     'Staff accounts': 'Mga account ng staff',
     "Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.":
       'Mga sign-in account para sa scheduling staff ng inyong ospital at mga sekretarya ng doktor. Hindi kailanman ipinapakita rito ang mga account ng pasyente.',
+    'Reports': 'Mga ulat',
+    "Your hospital's own numbers, for planning and for reporting to others. Counts only: no patient is ever named or linked.":
+      'Mga sariling bilang ng inyong ospital, para sa pagpaplano at pag-uulat sa iba. Bilang lamang: walang pasyenteng pinapangalanan o iniuugnay.',
     'Schedule': 'Iskedyul',
     "Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.":
       'Maglathala o mag-edit ng oras ng appointment ng inyong ospital, o gawin ang mga ito mula sa lingguhang template. Hindi mapapalitan o maaalis ang oras na may aktibong booking. I-verify ang oras para kumpirmahing tama pa ito; ang mga oras na hindi na-verify sa loob ng 24 oras ay lalabas na kailangang kumpirmahin.',

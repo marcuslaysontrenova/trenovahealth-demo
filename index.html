@@ -291,6 +291,18 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
   :root[lang=fil] #home-open{white-space:normal;max-width:8.5em;line-height:1.15}   /* longer Filipino words wrap, never push past 375 px */
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* §18 reports (G11) */
+#report-form label,#report-form input,.form select{max-width:100%}   /* wider CI fonts must not widen a 375 px screen */
+#report-out,#audit-out{max-width:100%;overflow-wrap:anywhere}
+.report-table{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.report-table table{border-collapse:collapse;width:100%;font-size:14px}
+.report-table caption{text-align:left;font-weight:700;padding:10px 12px 4px}
+.report-table th,.report-table td{text-align:left;padding:8px 12px;border-top:1px solid var(--line);vertical-align:top}
+.report-table td{font-variant-numeric:tabular-nums}
+.report-chart{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.report-chart figcaption{font-weight:700;margin-bottom:6px}
+.report-chart rect{fill:var(--brand)}.report-chart .lbl{fill:var(--ink);font-size:12px}.report-chart .val{fill:var(--ink);font-size:12px;font-weight:700}
+a.button-link{display:inline-flex;align-items:center;max-width:100%;min-height:42px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;font-weight:650;text-decoration:none;margin:4px 0}
 /* G9 schedule tools: free text and controls never widen a 375 px screen (CI fonts are wider than local ones) */
 #templates,#generate,#cancel-day,#verify-week{max-width:100%}
 #templates>*,#generate>*,#cancel-day>*,#verify-week>*{max-width:100%;overflow-wrap:anywhere}
@@ -396,6 +408,7 @@ footer{border-top:1px solid var(--line);margin-top:48px;padding:24px;color:var(-
 <section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. There is no delete: deactivate a doctor to hide them from patients and keep their history.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="accounts-section" aria-labelledby="accounts-h" hidden><div class="sec-h"><div><h2 id="accounts-h">Staff accounts</h2><p class="sub">Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.</p></div></div><div id="staff-add" class="form"></div><div id="staff-accounts"></div></section>
+<section id="reports-section" aria-labelledby="reports-h" hidden><div class="sec-h"><div><h2 id="reports-h">Reports</h2><p class="sub">Your hospital's own numbers, for planning and for reporting to others. Counts only: no patient is ever named or linked.</p></div></div><div id="report-form" class="form"></div><div id="report-out"></div><div id="audit-out"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="templates" class="form"></div><div id="generate" class="form"></div><div id="verify-week" class="form"></div><div id="cancel-day" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
 <section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
@@ -492,7 +505,7 @@ function clearWorkspace(text){
   $('slots').replaceChildren(el('p',text));$('bookings').replaceChildren(el('p',text));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
   $('hospitals').replaceChildren();$('physicians').replaceChildren();
-  $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
+  $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('reports-section').hidden=true;$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
   $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
   saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
   $('doctor-times').replaceChildren();$('doctor-times-section').hidden=true;
@@ -1531,6 +1544,110 @@ async function loadRoster(ctx,roster=req(ctx,'/admin/physicians')){
   }catch(e){if(current(ctx))$('roster').replaceChildren(el('p','The roster could not be loaded.'))}
 }
 
+/* ---- Reports and staff audit (contract §18; G11, B10, DA-124, DA-142) ----
+   Counts only, as the server sends them: "<5" and "hidden" are shown as they are, never estimated. Nothing here names a
+   patient: the server never sends one. The chart is plain SVG built from fixed labels and numbers. */
+const REPORT_OUTCOMES=[['confirmed','Confirmed'],['pending','Waiting for checkout or an answer'],['cancelled_by_patient','Cancelled by the patient'],
+  ['cancelled_by_hospital','Cancelled or declined by the hospital'],['expired','Checkout expired'],['unanswered','Request not answered in time'],['moved','Moved to another time']];
+const REPORT_ATTENDANCE=[['seen','Seen'],['arrived','Arrived'],['no_show','No-show'],['not_recorded','Not recorded'],['upcoming','Visit still to come']];
+const REPORT_OPD=[['issued','Numbers issued'],['issued_app','Numbers taken in the app'],['issued_walk_in','Walk-in numbers from the desk'],['served','Served'],['no_show','No-show'],
+  ['cancelled','Cancelled'],['still_open','Still waiting or called'],['closed_days','Days closed by staff'],['full_days','Days full for the app']];
+const shownCount=v=>v===null||v===undefined?'—':v==='hidden'?'Hidden':String(v);
+const shownPct=v=>v===null||v===undefined?'Not shown (would reveal a small count)':v+'%';
+const atManila=iso=>{const m=manila(Date.parse(iso)/1000);return m.d+' '+m.mo+' '+m.y+' '+m.hm};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function reportTable(caption,head,rows,data=[]){   // data: columns that hold API text (names), never translated (§21)
+  const wrap=el('div','');wrap.className='report-table';wrap.setAttribute('role','region');wrap.setAttribute('aria-label',caption);wrap.setAttribute('tabindex','0');
+  const t=el('table',''),cap=el('caption',caption),thead=el('thead',''),tr=el('tr',''),tbody=el('tbody','');
+  for(const h of head){const th=el('th',h);th.setAttribute('scope','col');tr.append(th)}
+  thead.append(tr);
+  for(const r of rows){const row=el('tr','');r.forEach((c,i)=>{const cell=el(i?'td':'th',c);if(!i)cell.setAttribute('scope','row');if(data.includes(i))cell.setAttribute('data-no-translate','');row.append(cell)});tbody.append(row)}
+  t.append(cap,thead,tbody);wrap.append(t);return wrap;
+}
+// One bar chart (bookings by outcome). A suppressed or hidden count draws no bar and says so; it is never estimated.
+function outcomeChart(outcomes){
+  const rows=REPORT_OUTCOMES.map(([k,label])=>[label,outcomes[k]]);
+  const max=Math.max(1,...rows.map(r=>typeof r[1]==='number'?r[1]:0));
+  const W=320,rowH=30,top=4,h=top+rows.length*rowH;
+  let bars='';
+  rows.forEach(([label,v],i)=>{
+    const y=top+i*rowH,w=typeof v==='number'?Math.round((W-60)*v/max):0;
+    bars+='<text x="0" y="'+(y+11)+'" class="lbl">'+esc(label)+'</text>'+
+      (w?'<rect x="0" y="'+(y+15)+'" width="'+w+'" height="10" rx="3"></rect>':'')+
+      '<text x="'+(w+6)+'" y="'+(y+24)+'" class="val">'+esc(shownCount(v))+'</text>';
+  });
+  const desc=rows.map(([l,v])=>l+': '+shownCount(v)).join('; ');
+  const fig=el('figure','');fig.className='report-chart';
+  fig.innerHTML='<figcaption>Bookings by outcome</figcaption><svg viewBox="0 0 '+W+' '+h+'" width="100%" role="img" aria-label="'+esc('Bookings by outcome. '+desc)+'">'+bars+'</svg>';
+  return fig;
+}
+// CSV of the aggregate table only (no audit). A cell that a spreadsheet would read as a formula is prefixed with '.
+function reportRows(r){
+  const out=[['Section','Item','Measure','Value'],['Range','','From',r.from],['Range','','To',r.to],['Bookings','','Times published',r.bookings.published_times],
+    ['Bookings','','Utilisation (%)',r.bookings.utilisation_pct]];
+  for(const [k,l] of REPORT_OUTCOMES)out.push(['Bookings','',l,r.bookings.outcomes[k]]);
+  out.push(['Requests','','Median minutes to answer',r.bookings.median_minutes_to_answer]);
+  for(const [k,l] of REPORT_ATTENDANCE)out.push(['Attendance','',l,r.bookings.attendance[k]]);
+  out.push(['Attendance','','No-show rate (%)',r.bookings.no_show_rate_pct]);
+  for(const [k,l] of REPORT_OPD)out.push(['OPD queue','',l,r.opd[k]]);
+  out.push(['OPD queue','','Walk-in share (%)',r.opd.walk_in_share_pct]);
+  for(const d of r.by_doctor)out.push(['Doctor',d.doctor,'Confirmed',d.confirmed]);
+  for(const c of r.by_clinic)for(const [k,l] of REPORT_OPD)out.push(['OPD clinic',c.clinic,l,c[k]]);
+  return out;
+}
+const csvCell=v=>{let s=v===null||v===undefined?'':String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+const reportCsv=r=>reportRows(r).map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+function renderReport(r){
+  const out=$('report-out');out.replaceChildren();
+  const b=r.bookings;
+  out.append(el('h3','Report for '+r.from+' to '+r.to+' ('+plural(r.days,'day','days')+', Manila time)'),
+    reportTable('Booked times',['Measure','Value'],[['Times published',shownCount(b.published_times)],['Utilisation (confirmed of published)',shownPct(b.utilisation_pct)],
+      ['Median time to answer a request',b.median_minutes_to_answer==null?'Not shown (fewer than 5 answers)':plural(b.median_minutes_to_answer,'minute','minutes')]]),
+    outcomeChart(b.outcomes),
+    reportTable('Bookings by outcome',['Outcome','Bookings'],REPORT_OUTCOMES.map(([k,l])=>[l,shownCount(b.outcomes[k])])),
+    reportTable('Attendance of confirmed bookings',['Attendance','Bookings'],[...REPORT_ATTENDANCE.map(([k,l])=>[l,shownCount(b.attendance[k])]),['No-show rate',shownPct(b.no_show_rate_pct)]]),
+    reportTable('OPD queue numbers',['Measure','Count'],[...REPORT_OPD.map(([k,l])=>[l,shownCount(r.opd[k])]),['Walk-in share of numbers',shownPct(r.opd.walk_in_share_pct)]]),
+    reportTable('By doctor (counts only)',['Doctor','Confirmed'],r.by_doctor.map(d=>[d.doctor+' — '+d.specialty,shownCount(d.confirmed)]),[0]),
+    reportTable('By OPD clinic (counts only)',['Clinic','Issued','App','Walk-in','Served','No-show','Cancelled','Still open','Closed days','Full days'],
+      r.by_clinic.map(c=>[c.clinic,...REPORT_OPD.map(([k])=>shownCount(c[k]))]),[0]));
+  const a=el('a','Download this table (CSV)');a.className='button-link';
+  a.setAttribute('href','data:text/csv;charset=utf-8,'+encodeURIComponent(reportCsv(r)));a.setAttribute('download','report-'+r.hospital_id+'-'+r.from+'-to-'+r.to+'.csv');
+  const notes=el('ul','');for(const n of r.notes)notes.append(el('li',n));
+  out.append(a,notes);
+}
+function renderAudit(a){
+  const out=$('audit-out');out.replaceChildren();
+  out.append(el('h3','Who looked at patients\' names'),
+    el('p','Your own staff, secretaries, doctors and admins only. It shows how many times each person opened a list with names, never which patient.'),
+    a.name_views.length?reportTable('Name views',['Staff member','Role','What they opened','Times','Last time (Manila)'],a.name_views.map(v=>[v.staff_name,v.role,v.what,String(v.views),atManila(v.last_at)]),[0])
+      :el('p','Nobody opened a list with patient names in this range.'),
+    el('h3','Account activity'),
+    a.account_actions.length?reportTable('Account activity',['When (Manila)','Staff member','What','Account'],a.account_actions.map(x=>[atManila(x.at),x.staff_name,x.what,x.target||'—']),[1,3])
+      :el('p','No account activity in this range.'));
+  if(a.truncated)out.append(el('p','Only the newest 500 entries are shown. Choose a shorter range to see the rest.'));
+}
+let reportSeq=0;
+function renderReportForm(ctx){
+  const f=$('report-form');f.replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();
+  const from=input('date',manilaDay(-29)),to=input('date',manilaDay());
+  const go=el('button','Show report');
+  go.onclick=async()=>{
+    if(!current(ctx)||go.disabled)return;
+    const seq=++reportSeq,q='?from='+encodeURIComponent(from.value)+'&to='+encodeURIComponent(to.value);
+    go.disabled=true;$('report-out').replaceChildren(el('p','Loading report…'));$('audit-out').replaceChildren();
+    try{
+      const [r,a]=await Promise.all([req(ctx,'/admin/reports'+q),req(ctx,'/admin/audit'+q).catch(e=>e)]);
+      if(!current(ctx)||seq!==reportSeq)return;
+      renderReport(r);
+      if(a instanceof Error){if(!(a instanceof SignedOut))$('audit-out').replaceChildren(el('p',a.status===403?a.message+'.':'The staff audit could not be loaded.'))}
+      else renderAudit(a);
+    }catch(e){if(current(ctx)&&seq===reportSeq&&!(e instanceof SignedOut))$('report-out').replaceChildren(el('p',e.message||'The report could not be loaded.'))}
+    finally{if(current(ctx))go.disabled=false}
+  };
+  f.append(el('h3','Choose the days'),el('p','Up to 92 days, in Manila time. Counts only: no patient is named. If any count in a block is from 1 to 4, the whole block shows as "Hidden".'),
+    field('From',from),field('To',to),go);
+}
+
 /* ---- Page ---- */
 let sideLoads=[];
 async function refresh(successMessage=''){
@@ -1567,8 +1684,9 @@ async function refresh(successMessage=''){
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
   $('accounts-section').hidden=r!=='admin';
+  $('reports-section').hidden=r!=='admin';$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;
   // Admins: one roster request serves both the roster and the secretaries' doctor choices.
-  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
+  if(r==='admin'){const roster=req(ctx,'/admin/physicians');roster.catch(()=>{});loadRoster(ctx,roster);loadStaffAccounts(ctx,roster);renderReportForm(ctx);if(!successMessage)settle('');return}  // admins have no booking access (§10.1)
   try{
     const slots=await req(ctx,'/slots?specialty='+encodeURIComponent(ctx.specialty)+'&city='+encodeURIComponent(ctx.city));
     if(!current(ctx))return;

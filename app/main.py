@@ -1,5 +1,5 @@
 """Local-only synthetic-data booking starter. Never expose this demo to the internet."""
-import contextvars, hashlib, hmac, json, os, re, secrets, sqlite3, sys, time, uuid
+import contextvars, hashlib, hmac, json, os, re, secrets, sqlite3, statistics, sys, time, uuid
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -1561,6 +1561,176 @@ def unassign_secretary(aid:str=AccountId,pid:str=DoctorId,id=Depends(identity)):
         if c.execute("DELETE FROM secretary_doctors WHERE secretary_id=? AND hospital_id=? AND physician_id=?",(aid,tenant,pid)).rowcount:
             audit(c,actor,"secretary_unassigned",f"account:{aid}:{pid}")
         return staff_account_view(own_staff_account(c,tenant,aid),c)
+
+# ---- §18 Reports and the staff audit view (G11; B10, DA-124, DA-142) ----
+# Aggregates for the hospital admin: counts only, never a patient id, name or anything that links one patient's
+# records. Small counts are suppressed by whole groups, so no count from 1 to 4 can be worked out from a report (§18).
+REPORT_MAX_DAYS=92
+SMALL_CELL=5                 # a count from 1 to SMALL_CELL-1 is small
+SUPPRESSED="<5"              # a small lone count (it adds up with nothing shown)
+HIDDEN="hidden"              # every count of a block that holds a count from 1 to 4
+def small(n): return isinstance(n,int) and 0<n<SMALL_CELL
+ATTENDANCE=("seen","arrived","no_show","not_recorded","upcoming")
+QUEUE_PARTS=("issued","issued_app","issued_walk_in","served","no_show","cancelled","still_open")   # issued = app + walk-in = the rest
+LONE_OUTCOMES=("cancelled_by_patient","cancelled_by_hospital","expired","unanswered","moved")
+OUTCOMES=("confirmed","pending")+LONE_OUTCOMES
+# The bookings group: published times hold at most one live booking each (one_active_slot), so confirmed + pending <=
+# published_times, and confirmed = the attendance parts. All of them stand or fall together.
+BOOKINGS_GROUP=["published_times","confirmed","pending"]+["att."+k for k in ATTENDANCE]
+def report_model(ndoctors,nclinics):
+    """The §18 suppression model: (blocks, lone cells).
+    - The bookings block: published times, confirmed, pending, the attendance parts and every doctor's confirmed count.
+    - The OPD block: the hospital's OPD counts and every clinic's row.
+    - A lone cell (a booking outcome other than confirmed or pending) adds up with nothing shown and is bounded by
+      nothing shown."""
+    return ([list(BOOKINGS_GROUP)+[f"d{i}.confirmed" for i in range(ndoctors)],
+             ["opd."+k for k in QUEUE_PARTS]+[f"c{i}.{k}" for i in range(nclinics) for k in QUEUE_PARTS]],list(LONE_OUTCOMES))
+def suppress_report(raw,ndoctors,nclinics):
+    """§18: if any count in a block is from 1 to 4, every count in the block is "hidden"; otherwise all are shown. A lone
+    count from 1 to 4 is "<5". Returns {cell: int|"<5"|"hidden"}. One rule, no special cases: a hidden block tells a
+    reader only that some count in it is from 1 to 4."""
+    blocks,lone=report_model(ndoctors,nclinics)
+    out={k:(SUPPRESSED if small(raw[k]) else raw[k]) for k in lone}
+    for b in blocks:
+        hide=any(small(raw[k]) for k in b)
+        out.update({k:(HIDDEN if hide else raw[k]) for k in b})
+    return out
+def safe_pct(part,whole):
+    """A whole-number percentage, or None when it would reveal a small count: the part, the rest (whole - part) and the
+    whole must each be 0 or at least SMALL_CELL (§18). The caller also checks that the counts are shown."""
+    if whole<SMALL_CELL or small(part) or small(whole-part): return None
+    return round(100*part/whole)
+def report_range(start,end):
+    """(first, last) Manila days of a report; the default is the 30 days ending today. At most REPORT_MAX_DAYS days."""
+    last=parse_day(end) if end else manila_today()
+    first=parse_day(start) if start else last-timedelta(days=29)
+    if first>last: fail(422,"'from' must be on or before 'to'")
+    if (last-first).days+1>REPORT_MAX_DAYS: fail(422,f"A report covers at most {REPORT_MAX_DAYS} days")
+    return first,last
+def ReportDay(alias): return Query(None,alias=alias,pattern=r"^\d{4}-\d{2}-\d{2}$")
+def range_bounds(first,last):
+    """[start, end) epoch seconds of Manila days first..last inclusive."""
+    return (datetime(first.year,first.month,first.day,tzinfo=MANILA).timestamp(),
+            datetime(last.year,last.month,last.day,tzinfo=MANILA).timestamp()+86400)
+# A booking counts on the day of its appointment (the snapshot it was made for, else its slot's time).
+APPT_AT="COALESCE(b.appt_starts_at,s.starts_at)"
+REPORT_BOOKINGS=f"FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.hospital_id=? AND {APPT_AT}>=? AND {APPT_AT}<?"
+# A cancel by the patient: by the booking's own patient, or by a patient since anonymised or deleted (§16: their audit
+# rows then carry the actor 'erased', and the booking a tombstone id). So retention never moves a count between columns.
+BY_PATIENT_CANCEL="EXISTS(SELECT 1 FROM audit x WHERE x.entity=b.id AND x.action='cancel' AND x.actor IN (b.patient_id,'erased'))"
+def n0(x): return x or 0
+def report_counts(c,tenant,first,last,now):
+    """The raw counts of §18 for one hospital and range, plus the exact counts that are not about patients (closed and
+    full days). Never leaves this module unsuppressed."""
+    lo,hi=range_bounds(first,last); args=(tenant,lo,hi); v={}
+    exact={}
+    # §9.8: a withdrawn time counts for nothing. It never holds a live booking (withdrawing a booked time is refused), so
+    # confirmed + pending <= published_times still holds.
+    v["published_times"]=c.execute("SELECT count(*) FROM slots s WHERE s.hospital_id=? AND s.withdrawn IS NULL AND s.starts_at>=? AND s.starts_at<?",args).fetchone()[0]
+    o=c.execute("SELECT SUM(b.state='confirmed'),SUM(b.state IN ('held','requested')),"
+                f"SUM(b.state='canceled' AND {BY_PATIENT_CANCEL}),SUM(b.state='canceled' AND NOT {BY_PATIENT_CANCEL}),"
+                "SUM(b.state='expired'),SUM(b.state='unanswered'),SUM(b.state='rescheduled') "+REPORT_BOOKINGS,args).fetchone()
+    v.update({k:n0(x) for k,x in zip(OUTCOMES,o)})
+    a=c.execute(f"SELECT SUM(b.attendance='seen'),SUM(b.attendance='arrived'),SUM(b.attendance='no_show'),"
+                f"SUM(b.attendance IS NULL AND {APPT_AT}<=?),SUM(b.attendance IS NULL AND {APPT_AT}>?) "+REPORT_BOOKINGS+" AND b.state='confirmed'",
+                (now,now)+args).fetchone()
+    v.update({"att."+k:n0(x) for k,x in zip(ATTENDANCE,a)})
+    # §6a request mode: from the patient's request to the hospital's answer: a confirm by a person, or a decline of the
+    # still-pending request by anyone but the patient, one at a time ('cancel') or by cancelling the doctor's day
+    # ('hospital_cancel', §9.8). The automatic confirm of an 'auto' hospital is not an answer, and a cancel after any
+    # confirm cancels a booking, it does not answer a request. A withdrawn request has no answer.
+    waits=[r[0] for r in c.execute(
+        "SELECT (SELECT MIN(x.ts) FROM audit x WHERE x.entity=b.id AND x.ts>=q.t AND ((x.action='confirm' AND x.actor NOT LIKE 'system%') "
+        "OR (x.action IN ('cancel','hospital_cancel') AND x.actor NOT IN (b.patient_id,'erased') AND NOT EXISTS("
+        "SELECT 1 FROM audit y WHERE y.entity=b.id AND y.action='confirm' AND y.ts>=q.t AND y.ts<=x.ts))))-q.t "
+        "FROM (SELECT entity,MIN(ts) t FROM audit WHERE action='request' GROUP BY entity) q "
+        f"JOIN bookings b ON b.id=q.entity JOIN slots s ON s.id=b.slot_id WHERE s.hospital_id=? AND {APPT_AT}>=? AND {APPT_AT}<?",args) if r[0] is not None]
+    doctors=c.execute("SELECT a.physician_id,p.name,a.specialty FROM affiliations a JOIN physicians p ON p.id=a.physician_id "
+                      "WHERE a.hospital_id=? ORDER BY p.name,a.physician_id",(tenant,)).fetchall()
+    for i,d in enumerate(doctors):
+        v[f"d{i}.confirmed"]=n0(c.execute("SELECT SUM(b.state='confirmed') "+REPORT_BOOKINGS+" AND COALESCE(b.appt_physician_id,s.physician_id)=?",
+                                         args+(d["physician_id"],)).fetchone()[0])
+    clinics=c.execute("SELECT * FROM opd_clinics WHERE hospital_id=? ORDER BY name,id",(tenant,)).fetchall()
+    dlo,dhi=first.isoformat(),last.isoformat()
+    for i,cl in enumerate(clinics):
+        t=c.execute("SELECT count(*),SUM(source='app'),SUM(source='walk_in'),SUM(state='done'),SUM(state='no_show'),SUM(state='cancelled'),"
+                    "SUM(state IN ('waiting','called')) FROM queue_tickets WHERE clinic_id=? AND day BETWEEN ? AND ?",(cl["id"],dlo,dhi)).fetchone()
+        v.update({f"c{i}.{k}":n0(x) for k,x in zip(QUEUE_PARTS,t)})
+        exact[f"c{i}.closed_days"]=c.execute("SELECT count(*) FROM queue_closed WHERE clinic_id=? AND day BETWEEN ? AND ?",(cl["id"],dlo,dhi)).fetchone()[0]
+        # Full for the app that day, by the same rule as POST /queue/tickets, with the clinic's settings as they are now.
+        exact[f"c{i}.full_days"]=sum(1 for d in c.execute("SELECT SUM(source='app'),SUM(source='walk_in') FROM queue_tickets WHERE clinic_id=? "
+                                                         "AND day BETWEEN ? AND ? GROUP BY day",(cl["id"],dlo,dhi)) if app_room(cl,n0(d[0]),n0(d[1]))<=0)
+    for k in QUEUE_PARTS: v["opd."+k]=sum(v[f"c{i}.{k}"] for i in range(len(clinics)))
+    for k in ("closed_days","full_days"): exact["opd."+k]=sum(exact[f"c{i}.{k}"] for i in range(len(clinics)))
+    return v,exact,waits,doctors,clinics
+def shown(out,*keys): return all(isinstance(out[k],int) for k in keys)
+REPORT_NOTES=("A group of counts that add up (a total and its parts, or one doctor's or one clinic's row) is shown only when "
+              "none of them is from 1 to 4; otherwise the whole group shows as \"hidden\". A count that adds up with nothing "
+              "shown shows as \"<5\".",
+              "A percentage or median is left out when any count it uses is hidden or it would reveal a count below 5.",
+              "Times published belong to the bookings group: one live booking per time, so they bound the bookings. Closed and "
+              "full days are not about patients and are shown exactly.",
+              "Bookings count on the day of the appointment (Manila time). Times that were never published are not counted.",
+              "Full days use each clinic's capacity and walk-in reserve as they are set now.",
+              "Attendance is what the hospital's desk recorded. \"Not recorded\" means the visit time passed with no record.")
+@app.get("/admin/reports")
+def admin_report(start:str|None=ReportDay("from"),end:str|None=ReportDay("to"),id=Depends(identity)):
+    """§18 (G11): the hospital's own aggregates for a date range. Counts only; small counts suppressed by group."""
+    actor,tenant=admin_only(id); first,last=report_range(start,end); init()
+    with tx() as c:
+        expire(c)   # a lapsed hold or unanswered request is counted as what it now is
+        raw,exact,waits,doctors,clinics=report_counts(c,tenant,first,last,time.time())
+    out=suppress_report(raw,len(doctors),len(clinics))
+    q=["opd."+k for k in QUEUE_PARTS]; booked=shown(out,*BOOKINGS_GROUP)
+    return {"hospital_id":tenant,"from":first.isoformat(),"to":last.isoformat(),"days":(last-first).days+1,"timezone":"Asia/Manila",
+            "small_count":SUPPRESSED,"hidden":HIDDEN,
+            "bookings":{"published_times":out["published_times"],
+                        "utilisation_pct":safe_pct(raw["confirmed"],raw["published_times"]) if booked else None,
+                        "outcomes":{k:out[k] for k in OUTCOMES},
+                        "median_minutes_to_answer":round(statistics.median(waits)/60) if booked and len(waits)>=SMALL_CELL else None,
+                        "attendance":{k:out["att."+k] for k in ATTENDANCE},
+                        "no_show_rate_pct":safe_pct(raw["att.no_show"],raw["att.seen"]+raw["att.arrived"]+raw["att.no_show"]) if booked else None},
+            "opd":dict({k:out["opd."+k] for k in QUEUE_PARTS},closed_days=exact["opd.closed_days"],full_days=exact["opd.full_days"],
+                       walk_in_share_pct=safe_pct(raw["opd.issued_walk_in"],raw["opd.issued"]) if shown(out,*q) else None),
+            "by_doctor":[{"doctor":d["name"],"specialty":d["specialty"],"confirmed":out[f"d{i}.confirmed"]}
+                         for i,d in enumerate(doctors)],
+            "by_clinic":[{"clinic":cl["name"],**{k:out[f"c{i}.{k}"] for k in QUEUE_PARTS},
+                          "closed_days":exact[f"c{i}.closed_days"],"full_days":exact[f"c{i}.full_days"]} for i,cl in enumerate(clinics)],
+            "notes":list(REPORT_NOTES)}
+# DA-142, DA-154, DA-160: who among the hospital's own staff, secretaries, doctors and admins looked at patients' names, and what was
+# done to their accounts. Staff display names only: never a patient, a booking or a patient's account.
+NAME_VIEW_ACTIONS={"view_patient_names":"Booking list with patient names (desk)","secretary_view":"Booking with name and number (secretary)",
+                   "doctor_view":"Own patient's booking with name and number (doctor, §19)"}
+ACCOUNT_ACTIONS={"signin":"Signed in","password_changed":"Changed own password","staff_account_created":"Staff account created",
+                 "secretary_account_created":"Secretary account created","doctor_account_created":"Doctor account created","staff_account_disabled":"Account disabled",
+                 "staff_account_enabled":"Account enabled","staff_password_reset":"Password reset by admin",
+                 "secretary_assigned":"Secretary assigned to a doctor","secretary_unassigned":"Secretary removed from a doctor"}
+AUDIT_VIEW_MAX=500
+@app.get("/admin/audit")
+def admin_audit(start:str|None=ReportDay("from"),end:str|None=ReportDay("to"),id=Depends(identity)):
+    actor,tenant=real_admin(id); first,last=report_range(start,end); init()
+    lo,hi=range_bounds(first,last)
+    with tx() as c:
+        people={r["id"]:r for r in c.execute("SELECT id,role,name FROM accounts WHERE tenant=? AND role IN ('staff','secretary','doctor','admin')",(tenant,))}
+        ids=list(people); marks=",".join("?"*len(ids)) or "NULL"
+        views=[{"staff_name":people[r["actor"]]["name"],"role":people[r["actor"]]["role"],"what":NAME_VIEW_ACTIONS[r["action"]],
+                "views":r["n"],"last_at":iso_utc(r["last"])}
+               for r in c.execute(f"SELECT actor,action,count(*) n,MAX(ts) last FROM audit WHERE action IN ({','.join('?'*len(NAME_VIEW_ACTIONS))}) "
+                                  f"AND actor IN ({marks}) AND ts>=? AND ts<? GROUP BY actor,action ORDER BY n DESC,actor",(*NAME_VIEW_ACTIONS,*ids,lo,hi))]
+        acts=c.execute(f"SELECT ts,actor,action,entity FROM audit WHERE action IN ({','.join('?'*len(ACCOUNT_ACTIONS))}) AND actor IN ({marks}) "
+                       "AND ts>=? AND ts<? ORDER BY ts DESC,id DESC LIMIT ?",(*ACCOUNT_ACTIONS,*ids,lo,hi,AUDIT_VIEW_MAX+1)).fetchall()
+        out=[]
+        for r in acts[:AUDIT_VIEW_MAX]:
+            target=None; parts=r["entity"].split(":")
+            if parts[0]=="account" and len(parts)>=2 and parts[1] in people and r["action"]!="password_changed":
+                target=people[parts[1]]["name"]   # a staff account of this hospital; a patient account never matches
+                if len(parts)==3:
+                    doc=c.execute("SELECT name FROM physicians WHERE id=?",(parts[2],)).fetchone()
+                    if doc: target+=" → "+doc["name"]
+            out.append({"at":iso_utc(r["ts"]),"staff_name":people[r["actor"]]["name"],"role":people[r["actor"]]["role"],
+                        "what":ACCOUNT_ACTIONS[r["action"]],"target":target})
+        return {"hospital_id":tenant,"from":first.isoformat(),"to":last.isoformat(),"name_views":views,"account_actions":out,
+                "truncated":len(acts)>AUDIT_VIEW_MAX}
 
 # ---- §9.7–9.8 Weekly templates, withdrawing a time, cancelling a doctor's day (G9; gaps B6, B6b) ----
 # Staff only, own hospital only. Templates and generated times carry no patient data. Cancelling a day tells each
