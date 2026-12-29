@@ -42,15 +42,7 @@ function when(epoch){const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padSta
 /* ---- Session, identity and requests ---- */
 const S={session:null,scope:null,gen:0,tab:'bookings',authMode:'local',personas:true,clinic:null,day:null,doctor:'',
   queueSeq:0,queueBusy:false,inFlight:0,edit:null};
-const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary",'doctor-north':'North doctor (Dr. Demo A)',
-  'admin-north':'North hospital admin','admin-central':'Central hospital admin','patient-a':'Patient A','patient-b':'Patient B'};
-// D7: another role signed in here gets a plain note and a link to its own screens. Nothing of the appointments app loads.
-const OTHER_APP={patient:['','Patients book and manage their own appointments in the patient app.','Open the patient app'],
-  // QA #151 (TH-D8-L5): admins go to the admin app.
-  admin:['admin/','Hospital admins manage doctors, accounts and settings in the hospital admin app.','Open the hospital admin app'],
-};
-// The site root: '/' on the server, the demo's folder on the public demo (this page lives one level below it).
-function siteRoot(){try{return new URL('../',location.href).pathname}catch(e){return '/'}}
+const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary",'doctor-north':'North doctor (Dr. Demo A)'};
 // The two kinds of account this app serves. THE doctor check: what a patient is seen for is drawn only when it is true.
 const isDoctor=()=>!!S.session&&S.session.role==='doctor';
 // THE contact rule: the number is drawn for the treating doctor and a doctor's secretary, never a hospital-wide desk.
@@ -110,8 +102,8 @@ function select(options,value){const s=el('select');for(const [v,t] of options){
   s.value=value??(options[0]?options[0][0]:'');return s}
 const dataSelect=s=>{for(const o of Array.from(s.children))data(o);return s};
 
-function screen(name){   // exactly one of: signin, password, elsewhere, workspace
-  $('signin').hidden=name!=='signin';$('password').hidden=name!=='password';$('elsewhere').hidden=name!=='elsewhere';
+function screen(name){   // exactly one of: signin, password, workspace
+  $('signin').hidden=name!=='signin';$('password').hidden=name!=='password';
   $('who-bar').hidden=name==='signin';$('tabs').hidden=name!=='workspace';
   for(const t of ['bookings','schedule','queue'])$(t+'-section').hidden=name!=='workspace'||S.tab!==t;
 }
@@ -131,13 +123,11 @@ function whoLine(v){
   return ['Signed in as',' ',who,'. ',kind,v.tenant?' · ':'',v.tenant?D(v.tenant):'',...(name&&demo?[' · ','Demo sign-in account']:[])];
 }
 async function adopt(v){
+  // D7 (TH-D8-L5, per-app sessions): the server signs in only `secretary` and `doctor` here (403 otherwise) and gives another
+  // role's session nothing (401), so no other role reaches this line. Fail closed anyway: nothing of this app loads for it.
+  if(v.role!=='secretary'&&v.role!=='doctor'){signedOut('Sign-in failed.');return}
   ++S.gen;S.session=v;clearWorkspace();S.tab='bookings';   // every sign-in starts on the bookings list
   $('who').replaceChildren(...whoLine(v));
-  if(v.role!=='secretary'&&v.role!=='doctor'){   // D7: this app serves these two roles; the server refuses its routes to anyone else
-    const [href,where,link]=OTHER_APP[v.role]||['','Your account uses another TrenovaHealth app.','Open TrenovaHealth'];
-    $('elsewhere-text').textContent=where;
-    $('elsewhere-link').textContent=link;$('elsewhere-link').href=siteRoot()+href;screen('elsewhere');return;
-  }
   if(v.must_change_password){screen('password');$('pw-current').focus();return}
   screen('workspace');await show(S.tab);
 }
