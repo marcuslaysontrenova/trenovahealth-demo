@@ -39,12 +39,13 @@
     'Hospital appointments, made simple': 'Madaling pag-book ng appointment sa ospital',
     'See open times. Hold one.': 'Tingnan ang mga bakanteng oras. Mag-hold ng isa.',
     'The hospital confirms.': 'Ang ospital ang magkukumpirma.',
-    "TrenovaHealth shows participating hospitals, their doctors and the times they have published. Hold a time in a few taps; the hospital's scheduling staff confirm it, and you follow every booking in one place.":
-      'Ipinapakita ng TrenovaHealth ang mga kalahok na ospital, ang kanilang mga doktor at ang mga oras na inilathala nila. Mag-hold ng oras sa ilang pindot; kukumpirmahin ito ng scheduling staff ng ospital, at masusubaybayan mo ang bawat booking sa iisang lugar.',
+    // DA-322: true in both booking modes (§6a): some hospitals confirm at once, others answer a request within their window.
+    "TrenovaHealth shows participating hospitals, their doctors and the times they have published. Book a time in a few taps; the hospital confirms it at once or answers your request within the time it shows, and you follow every booking in one place.":
+      'Ipinapakita ng TrenovaHealth ang mga kalahok na ospital, ang kanilang mga doktor at ang mga oras na inilathala nila. Mag-book ng oras sa ilang pindot; kukumpirmahin ito agad ng ospital o sasagutin nito ang iyong request sa loob ng oras na ipinapakita nito, at masusubaybayan mo ang bawat booking sa iisang lugar.',
     'Book an appointment': 'Mag-book ng appointment',
     'How it works': 'Paano ito gumagana',
     'Times published by the hospital': 'Mga oras na inilathala ng ospital',
-    'Confirmed by hospital staff': 'Kinukumpirma ng staff ng ospital',
+    'Confirmed by the hospital': 'Kinukumpirma ng ospital',
     'No paid rankings': 'Walang bayad na ranggo',
     'Preview of the patient view, with sample data': 'Silip sa makikita ng pasyente, gamit ang sample na datos',
     'Confirmed': 'Kumpirmado',
@@ -93,11 +94,11 @@
     'Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.':
       'Ang pag-hold ay naglalaan ng oras sa maikling sandali. Hindi pa ito appointment, at maaari mo itong kanselahin.',
     'The hospital confirms': 'Kinukumpirma ng ospital',
-    'The hospital\'s scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.':
-      'Kinukumpirma ng scheduling staff ng ospital ang hold. Makikita mo ang "kumpirmado" sa iyong mga booking. Kung puno na ang doktor, sumali sa kanilang waitlist.',
+    'Some hospitals confirm at once; others answer your request within the time they show before you book. You see "confirmed" in your bookings; do not travel before then. If a doctor is full, join their waitlist.':
+      'May mga ospital na agad nagkukumpirma; ang iba ay sumasagot sa iyong request sa loob ng oras na ipinapakita nila bago ka mag-book. Makikita mo ang "kumpirmado" sa iyong mga booking; huwag munang bumiyahe bago iyon. Kung puno na ang doktor, sumali sa kanilang waitlist.',
     'Built for patients, kept up to date by hospitals': 'Ginawa para sa mga pasyente, pinananatiling napapanahon ng mga ospital',
-    "Every doctor, profile, fee and open time you see is entered by the hospital's own team in the hospital portal. Each hospital sees only its own data.":
-      'Ang bawat doktor, profile, bayad at bakanteng oras na nakikita mo ay inilalagay ng sariling team ng ospital sa hospital portal. Sariling datos lamang ang nakikita ng bawat ospital.',
+    "Every doctor, profile, fee and open time you see is entered by the hospital's own team, in its hospital apps. Each hospital sees only its own data.":
+      'Ang bawat doktor, profile, bayad at bakanteng oras na nakikita mo ay inilalagay ng sariling team ng ospital, sa mga hospital app nito. Sariling datos lamang ang nakikita ng bawat ospital.',
     'Patients': 'Mga pasyente',
     'Find hospitals and doctors, hold a time, follow your bookings and waitlist.': 'Maghanap ng ospital at doktor, mag-hold ng oras, subaybayan ang iyong mga booking at waitlist.',
     'For hospitals': 'Para sa mga ospital',
