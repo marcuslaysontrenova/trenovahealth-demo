@@ -20,7 +20,6 @@
     'For hospital admins only. Patients book in the': 'Para sa mga admin ng ospital lamang. Nagbu-book ang mga pasyente sa',
     'patient app': 'app ng pasyente',
     ". Appointments desks, doctors' secretaries and doctors use the": '. Ginagamit ng mga appointments desk, mga sekretarya ng doktor at mga doktor ang',
-    'hospital portal': 'hospital portal',
     'appointments app': 'app ng mga appointment',
     'Sign in with your admin account': 'Mag-sign in gamit ang iyong admin account',
     'Sign in with your admin account.': 'Mag-sign in gamit ang iyong admin account.',
@@ -33,18 +32,8 @@
     'Your temporary password must be replaced before you continue; only you should know your password.': 'Kailangang palitan ang iyong pansamantalang password bago ka magpatuloy; ikaw lamang ang dapat nakaaalam ng iyong password.',
     'TrenovaHealth MVP · Hospital admin app': 'TrenovaHealth MVP · App ng admin ng ospital',
 
-    // ---- Wrong app
-    'This is the hospital admin app': 'Ito ang app ng admin ng ospital',
+    // ---- Fail closed: a session that is not a hospital admin's (unreachable since ADR-0004 D7, kept as a guard)
     'This app is for hospital admins only.': 'Para sa mga admin ng ospital lamang ang app na ito.',
-    'That account is not a hospital admin account, so it was signed out here.': 'Hindi admin account ng ospital ang account na iyon, kaya na-sign out ito rito.',
-    'You are signed in with an account that is not a hospital admin. Sign out here to use a hospital admin account.': 'Naka-sign in ka gamit ang account na hindi admin ng ospital. Mag-sign out dito para gumamit ng admin account ng ospital.',
-    'Patients book in the patient app.': 'Nagbu-book ang mga pasyente sa app ng pasyente.',
-    'Hospital staff use the hospital portal.': 'Ginagamit ng staff ng ospital ang hospital portal.',
-    'Go to the patient app': 'Pumunta sa app ng pasyente',
-    'Go to the hospital portal': 'Pumunta sa hospital portal',
-    'Go to the appointments app': 'Pumunta sa appointments app',
-    'Doctors see their own patients and times in the appointments app.': 'Nakikita ng mga doktor ang sarili nilang pasyente at oras sa appointments app.',
-    "Appointments desks and doctors' secretaries use the appointments app.": 'Ginagamit ng mga appointments desk at sekretarya ng doktor ang appointments app.',
 
     // ---- Screens
     'Admin screens': 'Mga screen ng admin',
@@ -121,7 +110,7 @@
 
     // ---- Doctors
     "Your hospital's own doctor list. Doctors are listed by your hospital, not verified by TrenovaHealth. Remove deletes a doctor who has no history here; a doctor with history is kept, hidden from patients, and can be reactivated.":
-      'Ang sariling listahan ng mga doktor ng inyong ospital. Inilista ng inyong ospital ang mga doktor; hindi ito beripikado ng TrenovaHealth. Binubura ng Alisin ang doktor na walang kasaysayan dito; ang doktor na may kasaysayan ay itinatago, hindi ipinapakita sa mga pasyente, at maaaring i-activate muli.',
+      'Ang sariling listahan ng mga doktor ng inyong ospital. Inilista ng inyong ospital ang mga doktor; hindi ito beripikado ng TrenovaHealth. Binubura ng Alisin ang doktor na walang kasaysayan dito; ang doktor na may kasaysayan ay pinananatili, hindi ipinapakita sa mga pasyente, at maaaring i-activate muli.',  // NATIVE-REVIEW (TH-D8-L4c): kept history is "pinanatili / pinananatili" (kept, retained), not "itinago" (hidden)
     'Add a doctor': 'Magdagdag ng doktor',
     'Add doctor': 'Idagdag ang doktor',
     "Enter the doctor's name.": 'Ilagay ang pangalan ng doktor.',
@@ -131,7 +120,7 @@
     'Not taking bookings': 'Hindi tumatanggap ng booking',
     'No removed doctors.': 'Walang inalis na doktor.',
     'Listed · taking bookings': 'Nakalista · tumatanggap ng booking',
-    'Removed · history kept, hidden from patients': 'Inalis · itinago ang kasaysayan, hindi ipinapakita sa mga pasyente',
+    'Removed · history kept, hidden from patients': 'Inalis · pinanatili ang kasaysayan, hindi ipinapakita sa mga pasyente',  // NATIVE-REVIEW (TH-D8-L4c): kept history is "pinanatili / pinananatili" (kept, retained), not "itinago" (hidden)
     'Not taking bookings · hidden from patients': 'Hindi tumatanggap ng booking · hindi ipinapakita sa mga pasyente',
     'Reactivate': 'I-activate muli',
     'Has active bookings: name, specialty and Remove are blocked until they end. The profile can still be edited.':
@@ -174,6 +163,7 @@
     "Sign-in accounts for your hospital's staff. Patients' accounts are never shown here.": 'Mga sign-in account para sa staff ng inyong ospital. Hindi kailanman ipinapakita rito ang mga account ng pasyente.',
     'Appointments desk (all doctors and clinics)': 'Appointments desk (lahat ng doktor at clinic)',
     "Doctor's secretary (named doctors)": 'Sekretarya ng doktor (mga pinangalanang doktor)',
+    "Doctor's secretary": 'Sekretarya ng doktor',   // the account type on a card (Antigravity #1 on #146)
     'Accounts': 'Mga account',
     'No staff accounts yet.': 'Wala pang staff account.',
     'No doctors on your list yet.': 'Wala pang doktor sa inyong listahan.',
@@ -280,6 +270,10 @@
     'What they opened': 'Ang binuksan nila',
     'Times': 'Ilang beses',
     'Last time (Manila)': 'Huling beses (Maynila)',
+    // The server's audit words (app/main.py NAME_VIEW_ACTIONS), as the screen shows them (QA-9: no contract section number).
+    'Booking list with patient names (desk)': 'Listahan ng booking na may pangalan ng pasyente (desk)',
+    'Booking with name and number (secretary)': 'Booking na may pangalan at numero (sekretarya)',
+    "Own patient's booking with name and number (doctor)": 'Booking ng sariling pasyente na may pangalan at numero (doktor)',
     'Nobody opened a list with patient names in this range.': 'Walang nagbukas ng listahang may pangalan ng pasyente sa saklaw na ito.',
     'Account activity': 'Aktibidad ng account',
     'When (Manila)': 'Kailan (Maynila)',
@@ -291,17 +285,33 @@
   for (const [k, v] of Object.entries(ROWS)) if (!(k in api.FIL)) api.FIL[k] = v;
 
   // Sentences with a changing part. A group that holds data (a name, a date, a server message) is copied unchanged.
+  // Markers (Antigravity #3 on #146, for the native-speaker review): a group that is always a person takes si / ni / kay;
+  // a group that may be a service, clinic or doctor (Remove, Yes remove, Reactivate) takes ang; a list takes para sa.
   const t = s => (api.FIL[s] != null ? api.FIL[s] : s);
   const MONTHS = '(\\d\\d [A-Z][a-z]{2} \\d{4})';
+  // The server's reasons for keeping a row (app/main.py KEEP_REASONS, contract §22.4). A reason not listed stays in English.
+  const KEEP_REASONS = {
+    "patients' bookings, visits, waitlist entries or saved doctors refer to it": 'may tumutukoy ditong booking, pagbisita, waitlist o naka-save na doktor ng mga pasyente',
+    'a doctor account is linked to it': 'may naka-link na account ng doktor dito',
+    'a secretary is assigned to it': 'may sekretaryang nakatalaga dito',
+    'OPD numbers were issued for it': 'may mga OPD number na naibigay para dito',
+    'other records refer to it': 'may ibang record na tumutukoy dito',
+  };
   const PATTERNS = [
     [/^Not done: This doctor has active bookings\. They must end, or be cancelled by the appointments desk, first\.$/,
       'Hindi nagawa: May aktibong booking ang doktor na ito. Kailangan munang matapos ang mga ito, o kanselahin ng appointments desk.'],
     [/^Not done: (.+)$/, 'Hindi nagawa: $1'],
     [/^Signed out\. (.+)$/, (m, rest) => 'Na-sign out ka na. ' + t(rest)],
-    [/^Deleted (.+?)\. (Deleted: .+)$/, 'Binura ang $1. $2'],
-    [/^Kept, with its history: (.+?)\. (Kept, .+)$/, 'Itinago, kasama ang kasaysayan nito: $1. $2'],
+    // QA-6 (TH-D8-L4c): the Remove answer names the item once, then the rest of the server's words (app/admin/admin.js
+    // removedText). The server's known sentences and reasons (contract §22.4) are given whole; other words stay as sent.
+    [/^Deleted (.+)\. Nothing refers to it\.$/, 'Binura ang $1. Walang tumutukoy dito.'],
+    [/^Kept, with its history: (.+)\. Hidden from patients, because (.+)\. You can reactivate it\.$/,
+      (m, what, why) => 'Pinanatili, kasama ang kasaysayan nito: ' + what + '. Hindi ipinapakita sa mga pasyente, dahil ' +
+        why.split('; ').map(r => KEEP_REASONS[r] || r).join('; ') + '. Maaari mo itong i-activate muli.'],   // NATIVE-REVIEW
+    [/^Deleted (.+?)\. (.+)$/, 'Binura ang $1. $2'],
+    [/^Kept, with its history: (.+?)\. (.+)$/, 'Pinanatili, kasama ang kasaysayan nito: $1. $2'],   // NATIVE-REVIEW
     [/^Remove (.+)\? If nothing refers to it, it is deleted\. If it has history here, it is kept with its history, hidden from patients, and can be reactivated\.$/,
-      'Alisin ang $1? Kung walang tumutukoy dito, buburahin ito. Kung may kasaysayan ito rito, itatago ito kasama ang kasaysayan nito, hindi ipapakita sa mga pasyente, at maaaring i-activate muli.'],
+      'Alisin ang $1? Kung walang tumutukoy dito, buburahin ito. Kung may kasaysayan ito rito, pananatilihin ito kasama ang kasaysayan nito, hindi ipapakita sa mga pasyente, at maaaring i-activate muli.'],  // NATIVE-REVIEW (TH-D8-L4c): kept history is "pinanatili / pinananatili" (kept, retained), not "itinago" (hidden)
     [/^Yes, remove (.+)$/, 'Oo, alisin ang $1'],
     [/^Remove (.+) from (.+)$/, 'Alisin ang $1 mula kay $2'],
     [/^Remove (.+)$/, 'Alisin ang $1'],
@@ -322,7 +332,7 @@
     [/^Save profile of (.+)$/, 'I-save ang profile ni $1'],
     [/^Profile saved\. Patients see it on (.+)'s profile now\.$/, 'Na-save ang profile. Nakikita na ito ng mga pasyente sa profile ni $1.'],
     [/^Reactivate (.+)$/, 'I-activate muli ang $1'],
-    [/^Removed \(history kept\): (\d+)$/, 'Inalis (itinago ang kasaysayan): $1'],
+    [/^Removed \(history kept\): (\d+)$/, 'Inalis (pinanatili ang kasaysayan): $1'],  // NATIVE-REVIEW (TH-D8-L4c): kept history is "pinanatili / pinananatili" (kept, retained), not "itinago" (hidden)
     [new RegExp('^(\\d+) published times? · updated ' + MONTHS + '$'), '$1 inilathalang oras · in-update noong $2'],
     [/^(.+) is listed again\. Staff must verify each published time before patients can hold it\.$/, 'Nakalista na muli si $1. Kailangang i-verify ng staff ang bawat inilathalang oras bago ito ma-hold ng mga pasyente.'],
     [/^(.+) is listed again\.$/, 'Nakalista na muli ang $1.'],
@@ -332,7 +342,7 @@
     [/^Created (.+) \((.+)\)\. They must set their own password at first sign-in\.$/, 'Nagawa ang account ni $1 ($2). Kailangan nilang magtakda ng sariling password sa unang pag-sign in.'],
     [/^(Doctor|Appointments desk \(all doctors and clinics\)|Doctor's secretary) · Username: (.+)$/, (m, type, login) => t(type === 'Doctor' ? 'Doktor' : type) + ' · Username: ' + login],
     [/^Doctor list entry: (.+)$/, 'Nasa listahan ng doktor: $1'],
-    [/^Works for: (.+)$/, 'Nagtatrabaho para kay: $1'],
+    [/^Works for: (.+)$/, 'Nagtatrabaho para sa: $1'],   // "para sa": one doctor or many (Antigravity #3 on #146)
     [/^(.+) no longer works for (.+)\.$/, 'Hindi na nagtatrabaho si $1 para kay $2.'],
     [/^Doctor to assign to (.+)$/, 'Doktor na itatalaga kay $1'],
     [/^Assign to (.+)$/, 'Italaga kay $1'],

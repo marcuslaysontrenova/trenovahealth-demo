@@ -2,8 +2,11 @@
    helpers it uses read-only ($, el, data, call, req, action, field, input, select, message, the sign-in lifecycle).
    Classic script: its top-level names share one scope with core.js, so none of them repeats a core.js name.
 
-   Hospital admins only (ADMIN_ONLY below). A patient, desk, secretary or doctor session gets a plain "This is the hospital
-   admin app" note with a link to its own app, and this app sends none of its /admin/* requests for it.
+   Hospital admins only. Since TH-D8-L5 (ADR-0004 D7) each app has its own session: this page names itself (X-TH-App:
+   admin), so the server gives it an admin's session or none (GET /session is 401 for any other role; POST /session refuses
+   one before a cookie is written). ADMIN_ONLY below stays as a fail-closed guard: a session of any other role is treated
+   as signed out, and none of this app's /admin/* requests is sent for it. TH-D8-L4c removed the "wrong app" section,
+   which could no longer be reached.
    Directive #11: this app calls the admin API and nothing else (tests/test_admin_app.py lists what it may call). The admin
    API sends no patient, booking, visit or queue number; reports are counts, with small counts suppressed by the server
    and shown exactly as sent ("<5", "Hidden"), never estimated. */
@@ -13,25 +16,13 @@ Object.assign(PERSONA_NAMES,{'admin-north':'North hospital admin','admin-central
 
 /* ---- Where things are. The page is at <site>/admin/; the site root holds the patient app and the shared files. ---- */
 const ADMIN_ROOT=(p=>{p=String(p||'/admin/').replace(/admin\/(index\.html)?$/,'');return p.endsWith('/')?p:p+'/'})(loc&&loc.pathname);
-// Where a signed-in non-admin belongs. The appointments app (/appointments/, ADR-0004 D4) serves both appointments scopes
-// (TH-D8-L3b) and doctors (TH-D8-L3c); any other staff role goes to the hospital portal. 'desk' is the
-// screen-only name core.js asSession() gives a secretary with scope 'hospital' (Codex P2 on #146, DA-303). Only a patient
-// goes to the patient app: any other role, including one this app does not know yet, goes to the hospital portal.
-const OWN_APP={patient:['','Go to the patient app','Patients book in the patient app.'],
-  staff:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.'],
-  // TH-D8-L3b: the appointments app now exists; both appointments scopes go there and doctors (TH-D8-L3c).
-  desk:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
-  secretary:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
-  doctor:['appointments/','Go to the appointments app','Doctors see their own patients and times in the appointments app.']};   // TH-D8-L3c (DA-307)
-const ownApp=role=>OWN_APP[role]||(role==='patient'?OWN_APP.patient:OWN_APP.staff);
 
 /* ---- THE admin-only rule of this app (mutation-checked in tests/test_admin_app.mjs) ---- */
 const ADMIN_ONLY=s=>!!s&&s.role==='admin';
 
 let adminScreen='setup';     // the screen on show
-let wrongRole=null;          // the role of a non-admin session this app refused, until the next sign-in
-let signedInHere=false;      // the current session was started by a sign-in on this page (not restored from another app)
 let adminReportSeq=0;
+let adminIds=0;              // ids for the confirm panels and reasons this page draws (aria-controls, aria-describedby)
 
 // The admin page has no patient sign-up or account-deletion forms, so it clears only its own password fields. Replaces
 // core.js's clearPasswords (same contract: typed passwords never outlive the identity they were typed for).
@@ -51,10 +42,10 @@ function clearWorkspace(text){
 function showWho(){
   const admin=ADMIN_ONLY(session)&&!session.must_change_password;
   $('workspace').hidden=!admin;
-  $('wrong-app').hidden=!wrongRole;
   adminAccountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
-  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+manila(session.expires).hm+' Manila time.';
+  // QA-8 (#151): core.js whoName(): the persona's name, or its id; "your account" only for a real account with no name.
+  $('who').textContent='Signed in as '+whoName(session)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+manila(session.expires).hm+' Manila time.';
   $('signout').disabled=false;
 }
 function adminAccountForms(){
@@ -66,26 +57,10 @@ function adminAccountForms(){
   $('persona').disabled=!demoPersonas;$('signin').hidden=!demoPersonas;$('persona-l').hidden=!demoPersonas;$('persona').hidden=!demoPersonas;
 }
 function adminPrompt(){return demoPersonas?(authMode==='hosted'?'Enter the demo passcode, choose your hospital and Sign in, or sign in with your account.':'Choose your hospital and Sign in, or sign in with your admin account.'):'Sign in with your admin account.'}
-// A session that is not a hospital admin's: nothing of this app is loaded for it. A sign-in made on this page is ended at
-// once (the account belongs elsewhere); a session that arrived from another app is left alone, with its own link.
-function notAdmin(){
-  ++generation;wrongRole=session.role;
-  const here=signedInHere;signedInHere=false;
-  clearWorkspace('');
-  const [path,go,where]=ownApp(wrongRole);
-  $('wrong-app-text').replaceChildren(el('span','This app is for hospital admins only.'),' ',
-    el('span',here?'That account is not a hospital admin account, so it was signed out here.':'You are signed in with an account that is not a hospital admin. Sign out here to use a hospital admin account.'),
-    ' ',el('span',where));
-  $('wrong-app-link').textContent=go;$('wrong-app-link').href=ADMIN_ROOT+path;
-  showWho();
-  if($('wrong-app-h').focus)$('wrong-app-h').focus();
-  if(here)return signOut().then(()=>{if(!session)message('Signed out. '+adminPrompt())});
-  message('');
-}
 async function refresh(done=''){
   if(!session){clearWorkspace('');return}
-  if(!ADMIN_ONLY(session))return notAdmin();
-  wrongRole=null;
+  // Fail closed (ADR-0004 D7 makes this unreachable): a session that is not a hospital admin's loads nothing here.
+  if(!ADMIN_ONLY(session))return signedOut('This app is for hospital admins only.');
   if(session.must_change_password){++generation;clearWorkspace('');showWho();message('Set your own password to continue.');return}
   const ctx={generation:++generation,persona:session.persona,tenant:session.tenant};
   showWho();showScreen(adminScreen);
@@ -126,19 +101,29 @@ function plainly(e){
 }
 const tried=fn=>async()=>{try{return await fn()}catch(e){throw plainly(e)}};
 // Remove asks first, in words, and says what the server will do. The server decides: delete when nothing refers to the
-// row, otherwise archive (contract §22.4); its answer is repeated as it gave it.
+// row, otherwise archive (contract §22.4); its words are repeated.
+// QA-6 (#151): the server's words already start "Deleted: …" or "Kept, with its history, …". The screen names the item
+// once and adds the rest of the server's words, so nothing is said twice. Words in any other form are shown whole.
+function removedText(what,a){
+  const said=String(a.message||'').trim();
+  const rest=a.result==='deleted'?said.replace(/^Deleted:\s*/,''):said.replace(/^Kept, with its history,?\s*(and\s+)?/,'');
+  const lead=(a.result==='deleted'?'Deleted ':'Kept, with its history: ')+what+'.';
+  return rest?lead+' '+rest.charAt(0).toUpperCase()+rest.slice(1):lead;
+}
 function removeControl(ctx,what,path,after){
   const box=el('div','');box.className='confirm-remove';
   const ask=el('button','Remove');ask.className='secondary';ask.setAttribute('aria-label','Remove '+what);ask.setAttribute('aria-expanded','false');
-  const panel=el('div','');panel.className='confirm';panel.hidden=true;
+  const panel=el('div','');panel.className='confirm';panel.hidden=true;panel.id='confirm-remove-'+(++adminIds);
+  ask.setAttribute('aria-controls',panel.id);
   const keep=el('button','Keep it');keep.className='secondary';
   const go=action(ctx,'Yes, remove',tried(async()=>{
     const a=await req(ctx,path,'DELETE');
-    return (a.result==='deleted'?'Deleted ':'Kept, with its history: ')+what+'. '+a.message+(after?' '+after(a):'');
+    return removedText(what,a)+(after?' '+after(a):'');
   }),false,'Yes, remove '+what);
   go.className='danger';
   panel.append(el('p','Remove '+what+'? If nothing refers to it, it is deleted. If it has history here, it is kept with its history, hidden from patients, and can be reactivated.'),ops(go,keep));
-  ask.onclick=()=>{panel.hidden=false;ask.setAttribute('aria-expanded','true');if(go.focus)go.focus()};
+  // Antigravity #4 on #146: the question opens on the safe choice, so a second Enter or Space never deletes.
+  ask.onclick=()=>{panel.hidden=false;ask.setAttribute('aria-expanded','true');if(keep.focus)keep.focus()};
   keep.onclick=()=>{panel.hidden=true;ask.setAttribute('aria-expanded','false');if(ask.focus)ask.focus()};
   box.append(ask,panel);return box;
 }
@@ -251,13 +236,17 @@ function doctorItem(ctx,d,specs){
   const reactivate=()=>action(ctx,'Reactivate',tried(async()=>{await req(ctx,'/admin/physicians/'+encodeURIComponent(d.id)+'/reactivate','POST');
     return d.name+' is listed again. Staff must verify each published time before patients can hold it.'}),false,'Reactivate '+d.name);
   if(!d.active)return item('doctor inactive',left,ops(reactivate(),d.archived?null:removeControl(ctx,d.name,'/admin/physicians/'+encodeURIComponent(d.id))));
-  if(d.upcoming_bookings)left.append(el('p','Has active bookings: name, specialty and Remove are blocked until they end. The profile can still be edited.'));
+  // QA-7 (#151): while the doctor has active bookings the server refuses Remove (409), so the screen does not offer it: the
+  // button stays, disabled, described by the reason on the card.
+  const blocked=d.upcoming_bookings>0;
+  const why=blocked?el('p','Has active bookings: name, specialty and Remove are blocked until they end. The profile can still be edited.'):null;
+  if(why){why.id='remove-blocked-'+(++adminIds);left.append(why)}
   const name=labelled(input('text',d.name,{maxlength:'80'}),'Name for '+d.name),spec=labelled(dataOptions(select(specs,d.specialty)),'Specialty for '+d.name);
   const edit=el('div','');edit.className='edit';
   edit.append(field('Name',name),field('Specialty',spec),
     ops(action(ctx,'Save',tried(async()=>{await req(ctx,'/admin/physicians/'+encodeURIComponent(d.id),'PATCH',{name:name.value,specialty:spec.value});
       return 'Saved. The change shows everywhere now.'}),false,'Save changes to '+d.name),
-    removeControl(ctx,d.name,'/admin/physicians/'+encodeURIComponent(d.id))));
+    blocked?blockedRemove(d.name,why):removeControl(ctx,d.name,'/admin/physicians/'+encodeURIComponent(d.id))));
   // §10.11: the hospital's own profile text, shown to patients as written by the hospital, never as verified.
   const bio=textArea(d.bio,600,'Profile for '+d.name),langs=labelled(input('text',(d.languages||[]).join(', '),{maxlength:'200'}),'Languages for '+d.name),
     hours=labelled(input('text',d.clinic_hours||'',{maxlength:'120'}),'Clinic hours for '+d.name);
@@ -270,6 +259,11 @@ function doctorItem(ctx,d,specs){
       return 'Profile saved. Patients see it on '+d.name+'\'s profile now.'}),false,'Save profile of '+d.name));
   edit.append(pf);
   return item('doctor',left,edit);
+}
+function blockedRemove(what,why){
+  const b=el('button','Remove');b.className='secondary';b.disabled=true;
+  b.setAttribute('aria-label','Remove '+what);b.setAttribute('aria-describedby',why.id);
+  return b;
 }
 
 /* ---- OPD clinics (§20.5, §22.4) ---- */
@@ -346,7 +340,7 @@ function doctorChecks(legend,doctors,chosen=[]){
   const box=el('fieldset','');box.className='checks';box.append(el('legend',legend));
   const picks=[];
   if(!doctors.length)box.append(el('p','No doctors on your list yet.'));
-  for(const d of doctors){const b=input('checkbox','');b.checked=chosen.includes(d.id);b.value=d.id;const l=el('label','');l.append(b,dataLine('span',d.name+' · '+d.specialty));box.append(l);picks.push(b)}
+  for(const d of doctors){const b=input('checkbox','');b.checked=chosen.includes(d.id);b.value=d.id;const l=el('label','');l.append(b,dataLine('span',d.name+' · '+d.specialty+(d.active?'':' (not taking bookings)')));box.append(l);picks.push(b)}
   box.chosen=()=>picks.filter(b=>b.checked).map(b=>b.value);
   return box;
 }
@@ -434,6 +428,8 @@ const OPD_ROWS=[['issued','Numbers issued'],['issued_app','Numbers taken in the 
   ['cancelled','Cancelled'],['still_open','Still waiting or called'],['closed_days','Days closed by staff'],['full_days','Days full for the app']];
 const countText=v=>v===null||v===undefined?'—':v==='hidden'?'Hidden':String(v);
 const pctText=v=>v===null||v===undefined?'Not shown (would reveal a small count)':v+'%';
+// QA-9 (#151): the server's audit words may carry a contract section number ("(doctor, §19)"); the admin sees plain words only.
+const plainWhat=s=>String(s).replace(/,\s*§\d+(?:\.\d+)*(?=\))/g,'').replace(/\s*\(§\d+(?:\.\d+)*\)/g,'').replace(/\s*§\d+(?:\.\d+)*/g,'');
 const manilaAt=iso=>{const m=manila(Date.parse(iso)/1000);return m.d+' '+m.mo+' '+m.y+' '+m.hm};
 function countTable(caption,head,rows,dataCols=[]){
   const box=el('div','');box.className='report-table';box.setAttribute('role','region');box.setAttribute('aria-label',caption);box.setAttribute('tabindex','0');
@@ -480,7 +476,7 @@ function renderStaffAudit(a){
   const out=$('audit-out');out.replaceChildren();
   out.append(el('h3','Who looked at patients\' names'),
     el('p','Your own staff, secretaries, doctors and admins only. It shows how many times each person opened a list with names, never which patient.'),
-    a.name_views.length?countTable('Name views',['Staff member','Role','What they opened','Times','Last time (Manila)'],a.name_views.map(v=>[v.staff_name,v.role,v.what,String(v.views),manilaAt(v.last_at)]),[0])
+    a.name_views.length?countTable('Name views',['Staff member','Role','What they opened','Times','Last time (Manila)'],a.name_views.map(v=>[v.staff_name,v.role,plainWhat(v.what),String(v.views),manilaAt(v.last_at)]),[0])
       :el('p','Nobody opened a list with patient names in this range.'),
     el('h3','Account activity'),
     a.account_actions.length?countTable('Account activity',['When (Manila)','Staff member','What','Account'],a.account_actions.map(x=>[manilaAt(x.at),x.staff_name,x.what,x.target||'—']),[1,3])
@@ -510,9 +506,9 @@ async function loadReports(ctx){
 const LOADERS={setup:loadSetup,hospital:loadHospital,services:loadServices,doctors:loadDoctors,clinics:loadClinics,settings:loadSettings,accounts:loadAccounts,reports:loadReports};
 
 /* ---- Sign-in, password change and sign-out ---- */
-const freshSignIn=()=>{wrongRole=null;signedInHere=true;adminScreen='setup';$('wrong-app').hidden=true};
+const freshSignIn=()=>{adminScreen='setup'};
 $('signin').onclick=()=>{freshSignIn();return signIn($('persona').value)};
-$('signout').onclick=()=>{wrongRole=null;signedInHere=false;$('wrong-app').hidden=true;return signOut()};
+$('signout').onclick=()=>signOut();
 $('acct-form').onsubmit=e=>{
   if(e&&e.preventDefault)e.preventDefault();
   const login=$('acct-login').value.trim(),password=$('acct-password').value;
@@ -558,7 +554,7 @@ async function adminStart(){
   if(seq!==signinSeq)return;
   const s=await call('/session').catch(()=>({ok:false,v:{}}));
   if(seq!==signinSeq)return;
-  if(s.ok){signedInHere=false;session=asSession(s.v);showWho();return refresh()}
+  if(s.ok){session=asSession(s.v);showWho();return refresh()}
   message(adminPrompt());
 }
 // The public demo (demo/shim.js) starts its in-browser runtime on the visitor's first action only (DA-89): it opens on the

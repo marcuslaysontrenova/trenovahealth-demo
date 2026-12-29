@@ -3,7 +3,7 @@
 #signin-section{margin:14px 0}
 #signin-section .sub a{font-weight:600}
 .screens{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
-.screens button{background:transparent;color:inherit;border:1px solid currentColor;border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px;transition:none}
+.screens button{background:transparent;color:inherit;border:1px solid currentColor;border-radius:999px;padding:6px 12px;font-size:14px;min-height:44px;transition:none}
 /* core.css fills a hovered button with the brand colour; here the text keeps its own colour, so the hover only underlines. */
 .screens button:hover{background:transparent;border-color:currentColor;text-decoration:underline}
 .screens button[aria-current=page],.screens button[aria-current=page]:hover{background:#0a5c66;border-color:#0a5c66;color:#fff}
@@ -21,6 +21,4 @@
 .screen fieldset{border:1px solid rgba(127,127,127,.4);border-radius:10px;padding:8px 10px;margin:8px 0;min-width:0}
 .screen fieldset label{display:flex;align-items:center;gap:6px}
 .confirm{border-left:4px solid #b42318;padding:6px 10px;margin:6px 0}
-.wrong-app{border:2px solid #b42318;border-radius:12px;padding:12px 14px;margin:12px 0}
-.wrong-app h2{margin-top:0}
 .setup-list li .secondary{margin-top:4px}
