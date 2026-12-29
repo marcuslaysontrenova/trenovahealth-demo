@@ -13,16 +13,16 @@ Object.assign(PERSONA_NAMES,{'admin-north':'North hospital admin','admin-central
 
 /* ---- Where things are. The page is at <site>/admin/; the site root holds the patient app and the shared files. ---- */
 const ADMIN_ROOT=(p=>{p=String(p||'/admin/').replace(/admin\/(index\.html)?$/,'');return p.endsWith('/')?p:p+'/'})(loc&&loc.pathname);
-// Where a signed-in non-admin belongs. The appointments app (/appointments/, ADR-0004 D4) is not built yet, so hospital
-// staff go to the hospital portal, which still serves them (TH-D8-L3 changes this link when it ships). 'desk' is the
+// Where a signed-in non-admin belongs. The appointments app (/appointments/, ADR-0004 D4) serves both appointments scopes
+// (TH-D8-L3b) and doctors (TH-D8-L3c); any other staff role goes to the hospital portal. 'desk' is the
 // screen-only name core.js asSession() gives a secretary with scope 'hospital' (Codex P2 on #146, DA-303). Only a patient
 // goes to the patient app: any other role, including one this app does not know yet, goes to the hospital portal.
 const OWN_APP={patient:['','Go to the patient app','Patients book in the patient app.'],
   staff:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.'],
-  // TH-D8-L3b: the appointments app now exists; both appointments scopes go there (doctors stay in the portal for now).
+  // TH-D8-L3b: the appointments app now exists; both appointments scopes go there and doctors (TH-D8-L3c).
   desk:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
   secretary:['appointments/','Go to the appointments app','Appointments desks and doctors\' secretaries use the appointments app.'],
-  doctor:['portal/','Go to the hospital portal','Hospital staff use the hospital portal.']};
+  doctor:['appointments/','Go to the appointments app','Doctors see their own patients and times in the appointments app.']};   // TH-D8-L3c (DA-307)
 const ownApp=role=>OWN_APP[role]||(role==='patient'?OWN_APP.patient:OWN_APP.staff);
 
 /* ---- THE admin-only rule of this app (mutation-checked in tests/test_admin_app.mjs) ---- */

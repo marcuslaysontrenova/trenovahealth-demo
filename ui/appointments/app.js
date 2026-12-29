@@ -1,13 +1,17 @@
 /* TrenovaHealth appointments app (ADR-0004 D4, D4a, D4b; TH-D8-L3b): the screens of a `secretary` account.
    - Scope `doctors` (a doctor's secretary): its assigned doctors and clinics only.
    - Scope `hospital` (the appointments desk): every doctor and clinic of its hospital.
-   The server decides every route by role and scope (contract §2.6, §14); this page only draws what it is sent.
+   - A `doctor` account (§19; ADR-0004 D4, DA-307, TH-D8-L3c): their own patients and their own times only, read through
+     the existing doctor routes (GET /bookings, GET /doctor/schedule); they record attendance and never confirm or cancel.
+   The server decides every route by role and scope (contract §2.6, §14, §19); this page only draws what it is sent.
    Directive #11 (privacy), on top of the server's allow-lists:
    - a booking is drawn with the patient's name only when the server sends one, and the contact number ONLY for scope
      `doctors` (patientLines below is the one place either is drawn): a hospital-wide desk never shows a number, even if
      one were ever sent;
-   - nothing clinical is ever drawn from a booking or a queue number: no specialty, reason, notes or condition. A doctor's
-     specialty appears only in doctorLabel(), from the roster (GET /staff/scope), never next to a patient.
+   - what a patient is seen for (the booking's specialty, or any reason or condition field) is drawn in ONE place,
+     doctorCard(), which only the treating doctor's own view uses (isDoctor()): the treating doctor is allowed (§19).
+     A desk or secretary card never draws it, and nothing clinical is drawn from a queue number. A roster doctor's
+     specialty appears in doctorLabel() (GET /staff/scope), never next to a patient.
    Standalone on purpose: it copies the few helpers it needs instead of loading app/ui/, so the patient app (TH-D8-L2)
    can change its shared modules without moving these screens. No libraries. */
 'use strict';
@@ -38,13 +42,17 @@ function when(epoch){const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padSta
 /* ---- Session, identity and requests ---- */
 const S={session:null,scope:null,gen:0,tab:'bookings',authMode:'local',personas:true,clinic:null,day:null,doctor:'',
   queueSeq:0,queueBusy:false,inFlight:0,edit:null};
-const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary"};
+const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary",'doctor-north':'North doctor (Dr. Demo A)'};
 // D7: another role signed in here gets a plain note and a link to its own screens. Nothing of the appointments app loads.
 const OTHER_APP={patient:['','Patients book and manage their own appointments in the patient app.','Open the patient app'],
   admin:['portal/','Hospital admins manage doctors, accounts and settings in the hospital portal.','Open the hospital portal'],
-  doctor:['portal/','Doctors see their own patients and times in the hospital portal.','Open the hospital portal']};
+};
 // The site root: '/' on the server, the demo's folder on the public demo (this page lives one level below it).
 function siteRoot(){try{return new URL('../',location.href).pathname}catch(e){return '/'}}
+// The two kinds of account this app serves. THE doctor check: what a patient is seen for is drawn only when it is true.
+const isDoctor=()=>!!S.session&&S.session.role==='doctor';
+// THE contact rule: the number is drawn for the treating doctor and a doctor's secretary, never a hospital-wide desk.
+const contactAllowed=()=>isDoctor()||!!S.scope&&S.scope.scope==='doctors';
 const ctxNow=()=>({gen:S.gen,persona:S.session&&S.session.persona});
 const current=ctx=>ctx.gen===S.gen&&!!S.session&&S.session.persona===ctx.persona;
 class SignedOut extends Error{}
@@ -96,13 +104,13 @@ function showSignIn(){
 }
 function whoLine(v){
   const name=v.name||PERSONA_NAMES[v.persona];
-  const kind=v.scope==='hospital'?'Appointments desk, whole hospital':v.scope==='doctors'?"Doctor's secretary":cap(v.role);
+  const kind=v.scope==='hospital'?'Appointments desk, whole hospital':v.scope==='doctors'?"Doctor's secretary":v.role==='doctor'?'Doctor':cap(v.role);
   return ['Signed in as',' ',name?D(name):'your account','. ',kind,v.tenant?' · ':'',v.tenant?D(v.tenant):''];
 }
 async function adopt(v){
   ++S.gen;S.session=v;clearWorkspace();S.tab='bookings';   // every sign-in starts on the bookings list
   $('who').replaceChildren(...whoLine(v));
-  if(v.role!=='secretary'){   // D7: this app serves the secretary role only; the server refuses its routes to anyone else
+  if(v.role!=='secretary'&&v.role!=='doctor'){   // D7: this app serves these two roles; the server refuses its routes to anyone else
     const [href,where,link]=OTHER_APP[v.role]||['','Your account uses another TrenovaHealth app.','Open TrenovaHealth'];
     $('elsewhere-text').textContent=where;
     $('elsewhere-link').textContent=link;$('elsewhere-link').href=siteRoot()+href;screen('elsewhere');return;
@@ -130,10 +138,14 @@ const LOADERS={bookings:loadBookings,schedule:loadSchedule,queue:loadQueue};
 async function show(tab){
   S.tab=tab;
   for(const t of Object.keys(LOADERS)){const b=$('tab-'+t);if(t===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
+  if(isDoctor()&&tab==='queue')tab=S.tab='bookings';   // a doctor has no OPD desk
   screen('workspace');
+  $('tab-queue').hidden=isDoctor();
+  $('tab-bookings').textContent=isDoctor()?'My patients':'Bookings';$('tab-schedule').textContent=isDoctor()?'My times':'Schedule';
   const ctx=ctxNow();
   try{
-    if(!S.scope)S.scope=await req(ctx,'/staff/scope');   // which doctors and clinics this account works on
+    // Which doctors and clinics a secretary works on. A doctor has no scope: the server limits them to themselves.
+    if(!S.scope&&!isDoctor())S.scope=await req(ctx,'/staff/scope');
     if(current(ctx))await LOADERS[tab](ctx);
   }catch(e){if(current(ctx)&&!(e instanceof SignedOut))message(e.message,true)}
 }
@@ -154,7 +166,7 @@ const CANCEL_WORDS={doctor_unavailable:'the doctor is not available',clinic_clos
 function patientLines(b){
   if(!b.patient_name)return [];
   const out=[line('p','patient','Patient:',' ',D(b.patient_name))];
-  if(S.scope&&S.scope.scope==='doctors')out.push(line('p',null,'Mobile:',' ',b.patient_contact?D(b.patient_contact):'No number on file'));
+  if(contactAllowed())out.push(line('p',null,'Mobile:',' ',b.patient_contact?D(b.patient_contact):'No number on file'));
   return out;
 }
 function visitActions(ctx,b){
@@ -182,26 +194,45 @@ function bookingCard(ctx,b){
   }
   row.append(left,ops);return row;
 }
+// §19 (TH-D8-L3c): the treating doctor's card, used only by the doctor's own view. The one place what a patient is seen for
+// is drawn: the booking's specialty (the clinical category the server sends the treating doctor only). The doctor records
+// attendance; the desk confirms and cancels (the server refuses those to a doctor).
+const DOCTOR_STATE={held:'Patient is still booking (2-minute hold)',requested:'Requested — your desk confirms or declines it'};
+function doctorCard(ctx,b){
+  const row=el('article',null,'item booking '+b.state),left=el('div');
+  left.append(b.time_label?data(el('h3',b.time_label)):el('h3','Time not published'));
+  const cls=b.state==='held'||b.state==='requested'?'state-held':b.state==='confirmed'?'state-confirmed':'state-ended';
+  left.append(el('p',DOCTOR_STATE[b.state]||DESK_STATE[b.state]||b.state,cls),...patientLines(b));
+  if(b.patient_name&&b.specialty)left.append(line('p',null,'Seen for:',' ',D(b.specialty)));
+  if(b.attendance)left.append(el('p',VISIT[b.attendance]||b.attendance,b.attendance==='no_show'?'state-ended':'state-confirmed'));
+  left.append(line('p','ref','Reference',' ',D(b.id.slice(0,8)),' · ','Time id',' ',D(b.slot_id)));
+  const ops=el('div',null,'ops');
+  if(b.state==='confirmed')ops.append(...visitActions(ctx,b));
+  row.append(left,ops);return row;
+}
 const bySoonest=(a,b)=>(a.starts_at==null)-(b.starts_at==null)||String(a.starts_at).localeCompare(String(b.starts_at))||a.id.localeCompare(b.id);
 function renderBookings(ctx,rows){
   const box=$('bookings');box.replaceChildren();
+  const card=isDoctor()?doctorCard:bookingCard;   // THE only place doctorCard is chosen
   const names=[...new Set(rows.map(b=>b.physician).filter(Boolean))].sort();
   const pick=dataSelect(select([['','All doctors'],...names.map(n=>[n,n])],names.includes(S.doctor)?S.doctor:''));
   pick.onchange=()=>{S.doctor=pick.value;renderBookings(ctx,rows)};
-  $('bookings-filter').replaceChildren(field('Doctor',pick));
+  $('bookings-filter').replaceChildren(...(isDoctor()?[]:[field('Doctor',pick)]));
   const mine=rows.filter(b=>!S.doctor||b.physician===S.doctor);
   const live=mine.filter(b=>LIVE.includes(b.state)&&!b.attendance).sort(bySoonest),done=mine.filter(b=>!live.includes(b));
-  if(!live.length)box.append(el('p',S.scope.scope==='doctors'?'No upcoming bookings for your doctors.':'No upcoming bookings.'));
+  if(!live.length)box.append(el('p',isDoctor()?'No upcoming bookings with you.':S.scope.scope==='doctors'?'No upcoming bookings for your doctors.':'No upcoming bookings.'));
   let lastDay=null;   // the day list: upcoming bookings under one heading per Manila day
   for(const b of live){
     const d=b.starts_at?isoDay(b.starts_at):'';
     if(d!==lastDay){lastDay=d;box.append(d?dayHeading(d):el('h3','Time not published','day-h'))}
-    box.append(bookingCard(ctx,b));
+    box.append(card(ctx,b));
   }
-  if(done.length){const det=el('details');det.append(line('summary',null,'Earlier and ended bookings',' (',D(done.length),')'),...done.map(b=>bookingCard(ctx,b)));box.append(det)}
+  if(done.length){const det=el('details');det.append(line('summary',null,'Earlier and ended bookings',' (',D(done.length),')'),...done.map(b=>card(ctx,b)));box.append(det)}
 }
 async function loadBookings(ctx){
-  $('bookings-sub').textContent=S.scope.scope==='doctors'
+  $('bookings-sub').textContent=isDoctor()
+    ?'Your own patients. You see each patient\'s name, mobile number and what they booked to see you for, on requests and confirmed visits. Each view is logged.'
+    :S.scope.scope==='doctors'
     ?'Your doctors\' bookings. You see the patient\'s name and mobile number on requests and confirmed visits, to call and confirm. Each view is logged.'
     :'All of this hospital\'s bookings. You see the patient\'s name on confirmed visits only, to check them in; never their number. Each view is logged.';
   $('bookings').replaceChildren(el('p','Loading bookings…'));
@@ -338,7 +369,22 @@ function remindersForm(ctx){
     action(ctx,'Create 24-hour reminders',async()=>{const r=await req(ctx,'/reminders/simulate','POST');
       return 'Reminders created: '+r.created+'; already created before: '+r.skipped_duplicates+'. Simulated only: nothing was sent.'}));
 }
+// §19: the doctor's own published times, read-only. The desk or a secretary publishes and changes them.
+const DOCTOR_SLOT={available:'open',unconfirmed:'needs verification',held:'patient is booking',requested:'requested',confirmed:'booked',withdrawn:'withdrawn'};
+async function loadDoctorTimes(ctx){
+  for(const id of ['schedule-form','verify-week','templates','generate','cancel-day','reminders'])$(id).replaceChildren();
+  const box=$('schedule');box.replaceChildren(el('p','Loading schedule…'));
+  try{
+    const rows=await req(ctx,'/doctor/schedule');if(!current(ctx))return;
+    box.replaceChildren(el('h3','Your published times'),el('p','Read-only. Your appointments desk or secretary publishes and changes your times.','sub'));
+    if(!rows.length)box.append(el('p','No times published yet.'));
+    for(const s of rows)box.append(line('p','item',s.time_label?D(s.time_label):'Time not published',' · ','Status:',' ',DOCTOR_SLOT[s.status]||s.status,' · ',s.fee_php==null?'Fee unknown':D('₱'+s.fee_php)));
+  }catch(e){if(current(ctx)&&!(e instanceof SignedOut))box.replaceChildren(el('p','The schedule could not be loaded.'))}
+}
+const SCHEDULE_SUB='Publish and verify appointment times for your doctors. Patients see a time only while it is verified.';
 async function loadSchedule(ctx){
+  $('schedule-sub').textContent=isDoctor()?'Your own published times, today and later.':SCHEDULE_SUB;
+  if(isDoctor())return loadDoctorTimes(ctx);
   $('schedule').replaceChildren(el('p','Loading schedule…'));
   try{
     const [rows,templates]=await Promise.all([req(ctx,'/staff/schedule'),req(ctx,'/staff/templates')]);

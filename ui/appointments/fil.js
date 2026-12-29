@@ -46,6 +46,23 @@
     "Doctor's secretary": 'Sekretarya ng doktor',
     'Appointments app': 'Appointments app',
     'OPD desk': 'OPD desk',
+    // ---- The treating doctor's view (§19, TH-D8-L3c)
+    'For doctors, their secretaries and appointments desks': 'Para sa mga doktor, kanilang sekretarya at appointments desk',
+    'For a doctor, a doctor\'s secretary or a hospital appointments desk. Patients and hospital admins use their own apps.':
+      'Para sa doktor, sekretarya ng doktor o appointments desk ng ospital. May sariling app ang mga pasyente at hospital admin.',
+    'This app is for doctors, their secretaries and appointments desks.': 'Ang app na ito ay para sa mga doktor, kanilang sekretarya at appointments desk.',
+    'North doctor (Dr. Demo A)': 'Doktor ng North (Dr. Demo A)',
+    'My patients': 'Aking mga pasyente',
+    'My times': 'Aking mga oras',
+    'Seen for:': 'Ipinatingin para sa:',
+    'Requested — your desk confirms or declines it': 'Ni-request — ang iyong desk ang magkukumpirma o tatanggi',
+    'No upcoming bookings with you.': 'Walang paparating na booking sa iyo.',
+    'Your own patients. You see each patient\'s name, mobile number and what they booked to see you for, on requests and confirmed visits. Each view is logged.':
+      'Ang sarili mong mga pasyente. Nakikita mo ang pangalan, mobile number at kung para saan sila nag-book sa iyo, sa mga request at kumpirmadong pagbisita. Naitatala ang bawat pagtingin.',
+    'Your own published times, today and later.': 'Ang sarili mong nailathalang oras, ngayon at sa susunod.',
+    'Your published times': 'Ang iyong mga nailathalang oras',
+    'Read-only. Your appointments desk or secretary publishes and changes your times.': 'Basahin lamang. Ang appointments desk o sekretarya mo ang naglalathala at nagbabago ng iyong mga oras.',
+    'withdrawn': 'binawi',
 
     // ---- Bookings
     'Your doctors\' bookings. You see the patient\'s name and mobile number on requests and confirmed visits, to call and confirm. Each view is logged.':

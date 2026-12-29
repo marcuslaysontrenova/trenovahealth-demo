@@ -4,7 +4,7 @@
      scopes). This page holds no data: everything comes from the API, which decides every route by role and scope. -->
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
-<div><h1>TrenovaHealth Appointments</h1><p class="tagline">For doctors' secretaries and appointments desks</p></div></div>
+<div><h1>TrenovaHealth Appointments</h1><p class="tagline">For doctors, their secretaries and appointments desks</p></div></div>
 <div id="lang" class="lang" role="group" aria-label="Language" hidden><button id="lang-en" class="ghost" lang="en" aria-pressed="true" data-no-translate>English</button><span aria-hidden="true">|</span><button id="lang-fil" class="ghost" lang="fil" aria-pressed="false" data-no-translate>Filipino</button></div>
 </div>
 <p id="lang-draft" class="draft" hidden>Draft translation; tell us if something is unclear.</p>
@@ -14,9 +14,9 @@
 <p id="msg" role="status" tabindex="-1"></p>
 <section id="signin" aria-labelledby="signin-h" hidden>
 <h2 id="signin-h">Sign in to the appointments app</h2>
-<p>For a doctor's secretary or a hospital appointments desk. Patients, doctors and hospital admins use their own apps.</p>
+<p>For a doctor, a doctor's secretary or a hospital appointments desk. Patients and hospital admins use their own apps.</p>
 <form id="persona-form" class="form" hidden><h3>Demo accounts</h3>
-<label>Sign in as<select id="persona"><option value="desk-north">North appointments desk</option><option value="desk-central">Central appointments desk</option><option value="secretary-north">North doctor's secretary</option></select></label>
+<label>Sign in as<select id="persona"><option value="desk-north">North appointments desk</option><option value="desk-central">Central appointments desk</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></select></label>
 <label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="off"></label>
 <button id="persona-signin" type="submit">Sign in</button></form>
 <form id="account-form" class="form"><h3>Your account</h3>
@@ -33,7 +33,7 @@
 </section>
 <section id="elsewhere" aria-labelledby="elsewhere-h" hidden>
 <h2 id="elsewhere-h">This is the appointments app</h2>
-<p>This app is for doctors' secretaries and appointments desks.</p>
+<p>This app is for doctors, their secretaries and appointments desks.</p>
 <p id="elsewhere-text"></p>
 <p><a id="elsewhere-link">Open your app</a></p>
 </section>
@@ -48,7 +48,7 @@
 <div id="bookings-filter"></div><div id="bookings"></div>
 </section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden>
-<h2 id="schedule-h">Schedule</h2><p class="sub">Publish and verify appointment times for your doctors. Patients see a time only while it is verified.</p>
+<h2 id="schedule-h">Schedule</h2><p class="sub" id="schedule-sub">Publish and verify appointment times for your doctors. Patients see a time only while it is verified.</p>
 <div id="schedule-form" class="form"></div><div id="schedule"></div>
 <div id="verify-week" class="form"></div><div id="templates" class="form"></div><div id="generate" class="form"></div>
 <div id="cancel-day" class="form"></div><div id="reminders" class="form"></div>

@@ -42,6 +42,7 @@
     'Go to the patient app': 'Pumunta sa app ng pasyente',
     'Go to the hospital portal': 'Pumunta sa hospital portal',
     'Go to the appointments app': 'Pumunta sa appointments app',
+    'Doctors see their own patients and times in the appointments app.': 'Nakikita ng mga doktor ang sarili nilang pasyente at oras sa appointments app.',
     "Appointments desks and doctors' secretaries use the appointments app.": 'Ginagamit ng mga appointments desk at sekretarya ng doktor ang appointments app.',
 
     // ---- Screens
