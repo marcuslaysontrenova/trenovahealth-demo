@@ -38,7 +38,9 @@ from app.main import app  # noqa: E402  (must follow the patch)
 # A browser's cookie jar for this one page: the app signs in with a session cookie (contract §2), but the page's
 # requests never reach a real network, so the bridge keeps the cookies itself. They live only in this page's memory
 # and vanish on reload. The database is persisted (D8a); the jar never is, so each app page (ADR-0004 D7, D8a) has its
-# own sessions and a reload signs out, while the bookings it made stay.
+# own sessions and a reload signs out, while the bookings it made stay. TH-D8-L5 (ADR-0004 D7): the page's X-TH-App
+# header passes through, so the jar holds that app's own cookie (th_session_<app>) and the server's per-app rules apply
+# here unchanged (tests/test_app_sessions.py runs this file).
 JAR = {}
 
 

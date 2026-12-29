@@ -35,7 +35,17 @@ STALE_AFTER=86400
 MANILA=timezone(timedelta(hours=8))   # Asia/Manila has no DST
 MAX_AHEAD=90*86400                  # contract §9.1: starts_at at most 90 days ahead
 # ---- Identity (contract §2, A13, #37). The server derives who you are from a session it issued.
-SESSION_COOKIE="th_session"
+SESSION_COOKIE="th_session"   # API clients and tests that name no app (no X-TH-App header): every role, as before ADR-0004 D7
+# ADR-0004 D7 (TH-D8-L5, DA-312): each app has its own session, so a patient and a hospital account in one browser no longer
+# sign each other out. The page names its app in the X-TH-App header; the server then reads and writes only that app's
+# cookie, and admits only that app's roles. The cookie name is never trust: the token is looked up, its role is checked
+# against the app here, and every route still checks the role itself (contract §2.6).
+APP_HEADER="x-th-app"
+APP_ROLES={"patient":frozenset({"patient"}),"appointments":frozenset({"secretary","doctor"}),"admin":frozenset({"admin"}),
+           # The temporary hospital portal (app/index.html): every hospital role, until it is removed (TH-D8-L3c moved
+           # doctors to the appointments app; the portal still admits them, DA-307).
+           "portal":frozenset({"secretary","doctor","admin"})}
+APP_COOKIES={a:"th_session_"+a for a in APP_ROLES}
 SESSION_TTL=3600            # §2.2: absolute lifetime; no sliding renewal
 SIGNIN_MAX_FAILS=5          # §2.3: failed passcodes per persona per window (hosted mode)
 SIGNIN_WINDOW=900
@@ -171,6 +181,7 @@ def init():
             migrate_booking_appointments(s)
             migrate_profiles(s)
             migrate_schedules(s)   # §9.7–9.8 (G9): templates, withdrawn times, cancelled days
+            migrate_slot_lengths(s)   # §9.2 (DA-248): after physician_id and the templates it back-fills from
             migrate_hosted(s)   # §17: job runs and the channel log
             migrate_queue_cancel(s)   # §15.2 (DA-242): cancelled clinic days, after the outbox gained 'hospital_cancel'
             migrate_listing(s)   # §22 (TH-D8-L4a): hospital profile, services, and archived doctors and clinics
@@ -367,6 +378,17 @@ def migrate_slots(c):
     """Contract §9, idempotent: slots.starts_at (UTC epoch seconds; NULL = time not published)."""
     if "starts_at" not in {r["name"] for r in c.execute("PRAGMA table_info(slots)")}:
         c.execute("ALTER TABLE slots ADD COLUMN starts_at REAL")
+def migrate_slot_lengths(c):
+    """§9.2 (DA-248), idempotent: slots.duration_minutes, each slot's own length in minutes. A slot without one (an older
+    database, or a row written by older code or a seed) gets the doctor's current weekly-template slot_minutes at that
+    hospital, else DEFAULT_SLOT_MINUTES. Runs on every init(); the partial index keeps the "anything left?" check cheap
+    once every slot has a length. Needs slots.physician_id and schedule_templates (migrate_physicians, migrate_schedules)."""
+    if "duration_minutes" not in {r["name"] for r in c.execute("PRAGMA table_info(slots)")}:
+        c.execute("ALTER TABLE slots ADD COLUMN duration_minutes INTEGER")   # NULL until back-filled below
+    c.execute("CREATE INDEX IF NOT EXISTS slots_without_length ON slots(id) WHERE duration_minutes IS NULL")
+    c.execute("""UPDATE slots SET duration_minutes=COALESCE((SELECT t.slot_minutes FROM schedule_templates t
+                 WHERE t.hospital_id=slots.hospital_id AND t.physician_id=slots.physician_id),?)
+                 WHERE duration_minutes IS NULL""",(DEFAULT_SLOT_MINUTES,))
 def iso_utc(epoch):
     return None if epoch is None else datetime.fromtimestamp(epoch,timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def time_label(d):
@@ -469,13 +491,27 @@ def same_origin(request):
     if request.headers.get("sec-fetch-site","same-origin") not in ("same-origin","none"): return False
     origin=request.headers.get("origin")
     return origin is None or origin.rstrip("/")==str(request.base_url).rstrip("/")
+def app_of(request):
+    """ADR-0004 D7: the app a request comes from (X-TH-App), or None for an API client that names none. An unknown name
+    is refused, never treated as 'none' (fail closed)."""
+    a=request.headers.get(APP_HEADER)
+    if a is None: return None
+    if a not in APP_ROLES: fail(400,"Unknown app")
+    return a
+def cookie_name(app): return SESSION_COOKIE if app is None else APP_COOKIES[app]
+def session_token(request): return request.cookies.get(cookie_name(app_of(request)))
+def admits(app,persona):
+    """Whether an app admits this session's role. An app given a session of a role it does not admit gets nothing."""
+    who=principal(persona) if persona else None
+    return who is not None and (app is None or who[0] in APP_ROLES[app])
 def identity(request: Request, x_demo_persona: str|None=Header(None), x_session_persona: str|None=Header(None)):
     """Contract §2. Session cookie first. The demo header is accepted only in local mode, and never
     alongside a session for someone else. Unknown, expired or revoked sessions are 401, never downgraded."""
-    token=request.cookies.get(SESSION_COOKIE)
+    app=app_of(request)
+    token=request.cookies.get(cookie_name(app))
     if token:
         persona=live_session(token)
-        if persona is None: fail(401,"Session expired or signed out; sign in again")
+        if persona is None or not admits(app,persona): fail(401,"Session expired or signed out; sign in again")
         if x_demo_persona is not None and x_demo_persona!=persona: fail(401,"Session and demo persona disagree; sign in again")
         # §2.4: the page states which persona it believes it is. The cookie is shared by every tab, so a
         # tab left open as A must not act as B after B signs in elsewhere. It is never an identity by itself.
@@ -534,6 +570,10 @@ def home(): return Path(__file__).with_name("patient.html").read_text()
 # the server exactly as from the other.
 @app.get("/portal/",response_class=HTMLResponse)   # "/portal" redirects here (redirect_slashes)
 def portal(): return Path(__file__).with_name("index.html").read_text()
+# ADR-0004 D7 (TH-D8-L5, DA-314): "For hospitals", a static page linking the hospital apps. Not /hospitals/: that is the
+# public hospital list (§5).
+@app.get("/for-hospitals/",response_class=HTMLResponse)   # "/for-hospitals" redirects here
+def for_hospitals(): return Path(__file__).with_name("for_hospitals.html").read_text()
 @app.get("/health")
 def health():
     init()
@@ -933,20 +973,30 @@ def roster_doctor(c,tenant,pid):
     return r
 # Codex on #132 (P2, DA-230): one doctor, one hospital, one time. THE rule for "this start clashes with that doctor's other
 # live starts", used by generate_times() and by manual publish, retime and restore alike (DA-118: reuse, don't duplicate).
-# `length` is the clash window in seconds: the doctor's weekly-template slot length here, or, when the doctor has no
-# template, DEFAULT_SLOT_MINUTES (DA-235: a manual slot has no duration of its own, and an identical-instant-only rule let
-# 10:00 and 10:05 both be booked). Ends that touch (09:00 and 09:30 with 30 minutes, 10:00 and 10:15 without) do not clash.
+# DA-248: every slot carries its own length, `slots.duration_minutes`, snapshotted when it is created or generated (the
+# doctor's weekly-template `slot_minutes`, or DEFAULT_SLOT_MINUTES without a template; DA-235). A visit is the interval
+# [start, start + its own length), and two visits clash when those intervals overlap, i.e. each pair is compared by the
+# earlier slot's length. Editing a template therefore never changes the window of a time already published. Ends that
+# touch (09:00 for 30 minutes and 09:30) do not clash.
 SLOT_CLASH="This doctor already has a time that overlaps this one at this hospital"
 DEFAULT_SLOT_MINUTES=15   # §9.2: hospital-wide minimum slot length for a doctor without a weekly template
 def slot_clash(start,others,length):
-    return any(abs(s-start)<length for s in others)
-def time_clash(c,tenant,pid,start,exclude):
-    """True when another live (not withdrawn) slot of this doctor at this hospital clashes with `start` under slot_clash().
-    Runs inside the caller's BEGIN IMMEDIATE transaction, so two concurrent publishes cannot both pass it."""
+    """`others` is [(start, length)] in seconds; True when [start, start+length) overlaps any of them."""
+    return any(s<start+length and start<s+d for s,d in others)
+def slot_minutes_now(c,tenant,pid):
+    """The length a new slot of this doctor here gets (DA-248): the weekly template's slot_minutes, else the default."""
     t=c.execute("SELECT slot_minutes FROM schedule_templates WHERE hospital_id=? AND physician_id=?",(tenant,pid)).fetchone()
-    others=[r[0] for r in c.execute("SELECT starts_at FROM slots WHERE hospital_id=? AND physician_id=? AND withdrawn IS NULL "
-                                    "AND starts_at IS NOT NULL AND id<>?",(tenant,pid,exclude))]
-    return slot_clash(start,others,(t[0] if t else DEFAULT_SLOT_MINUTES)*60)
+    return t[0] if t else DEFAULT_SLOT_MINUTES
+def live_times(c,tenant,pid,exclude=None):
+    """[(start, length seconds)] of this doctor's live (not withdrawn) published slots here, each by its stored length."""
+    return [(r[0],r[1]*60) for r in c.execute(
+        "SELECT starts_at,COALESCE(duration_minutes,?) FROM slots WHERE hospital_id=? AND physician_id=? AND withdrawn IS NULL "
+        "AND starts_at IS NOT NULL AND id IS NOT ?",(DEFAULT_SLOT_MINUTES,tenant,pid,exclude))]
+def time_clash(c,tenant,pid,start,exclude,minutes):
+    """True when a `minutes`-long visit at `start` overlaps another live (not withdrawn) slot of this doctor at this
+    hospital, each of those by its own stored length (DA-248). Runs inside the caller's BEGIN IMMEDIATE transaction, so
+    two concurrent publishes cannot both pass it."""
+    return slot_clash(start,live_times(c,tenant,pid,exclude),minutes*60)
 @app.put("/staff/slots/{slot_id}")
 def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(identity)):
     actor,tenant=desk_only(id)
@@ -966,11 +1016,15 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
         # §9.2 (DA-230): a new time, a moved time or a restored time must not double-book the doctor here. A resend or a
         # fee change of a live slot keeps its own time, so it is not re-checked.
         moves=not existing or existing["withdrawn"] is not None or (existing["physician_id"],existing["starts_at"])!=(pid,starts)
-        if moves and time_clash(c,tenant,pid,starts,slot_id): fail(409,SLOT_CLASH)
+        # DA-248: a slot keeps the length it was published with when it is moved or restored; a new slot, or one moved to
+        # another doctor, takes that doctor's length now (template, else the default).
+        keep=existing and existing["physician_id"]==pid and existing["duration_minutes"] is not None
+        length=existing["duration_minutes"] if keep else slot_minutes_now(c,tenant,pid)
+        if moves and time_clash(c,tenant,pid,starts,slot_id,length): fail(409,SLOT_CLASH)
         if not existing:
             # physician/specialty text columns are legacy (§10.5): kept filled for migration, never served.
-            c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      (slot_id,tenant,doc["name"],doc["specialty"],label,body.fee_php,"unknown",now,pid,starts))
+            c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at,duration_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      (slot_id,tenant,doc["name"],doc["specialty"],label,body.fee_php,"unknown",now,pid,starts,length))
             audit(c,actor,"slot_publish",slot_id); response.status_code=201
             time_opened(c,slot_id)
             return staff_slot(c,slot_id)
@@ -983,8 +1037,8 @@ def publish_slot(body:SlotIn,response:Response,slot_id:str=SlotId,id=Depends(ide
             return staff_slot(c,slot_id)
         if slot_taken(c,slot_id):
             fail(409,"Slot has an active booking")
-        c.execute("UPDATE slots SET physician=?,specialty=?,start_label=?,fee=?,updated=?,physician_id=?,starts_at=? WHERE id=?",
-                  (doc["name"],doc["specialty"],label,body.fee_php,now,pid,starts,slot_id))
+        c.execute("UPDATE slots SET physician=?,specialty=?,start_label=?,fee=?,updated=?,physician_id=?,starts_at=?,duration_minutes=? WHERE id=?",
+                  (doc["name"],doc["specialty"],label,body.fee_php,now,pid,starts,length,slot_id))
         audit(c,actor,"slot_update",slot_id)
         time_opened(c,slot_id)
         return staff_slot(c,slot_id)
@@ -1323,6 +1377,7 @@ def sign_in(body:SignIn,request:Request,response:Response):
         return account_sign_in(body,request,response)
     if body.persona not in DEMO: fail(422,"Unknown demo persona")
     if not same_origin(request): fail(403,"Cross-site request refused")
+    refuse_other_app(request,DEMO[body.persona][0])
     hosted=auth_mode()!="local"
     stored=os.environ.get("TRENOVAHEALTH_DEMO_PASSCODE_HASH","").strip()
     if hosted and not stored: fail(503,"Sign-in is disabled: no demo passcode is configured")
@@ -1340,6 +1395,13 @@ def sign_in(body:SignIn,request:Request,response:Response):
             with tx() as c: audit(c,"anonymous","signin_fail","persona:"+body.persona)
             fail(401,"Wrong passcode")
     return issue_session(body.persona,DEMO[body.persona][1],request,response)
+def refuse_other_app(request,role):
+    """ADR-0004 D7: an app signs in only the roles it admits; the others are told where they sign in. Checked before any
+    session is written, and again on every request (identity)."""
+    app=app_of(request)
+    if app is None or role in APP_ROLES[app]: return
+    fail(403,"This app is for patients. Hospital accounts sign in through \"For hospitals\"" if app=="patient"
+         else "This account does not sign in here. Patients use the patient app; hospital staff use their hospital app")
 def issue_session(key,actor,request,response,verified_hash=None):
     """§2.2: a fresh 256-bit token for a persona or an account (`acct:<id>`); the caller's old token is revoked.
     For an account sign-in, `verified_hash` is the hash the password was checked against: if a change, reset or disable
@@ -1354,19 +1416,20 @@ def issue_session(key,actor,request,response,verified_hash=None):
                 token=None
         if verified_hash is None or token is not None:
             now=time.time()
-            revoke(c,request.cookies.get(SESSION_COOKIE))                     # no fixation: always a fresh token
+            revoke(c,session_token(request))                     # no fixation: always a fresh token (this app's own)
             c.execute("DELETE FROM sessions WHERE expires<?",(now-86400,))
             token=secrets.token_urlsafe(32); expires=now+SESSION_TTL
             c.execute("INSERT INTO sessions(token_hash,persona,created,expires,mode) VALUES(?,?,?,?,?)",
                       (token_hash(token),key,now,expires,"hosted" if hosted else "local"))
             audit(c,actor,"signin","session:"+token_hash(token)[:12])
     if token is None: fail(401,"Wrong phone number, username or password")
-    response.set_cookie(SESSION_COOKIE,token,max_age=SESSION_TTL,httponly=True,samesite="strict",secure=hosted,path="/")
+    response.set_cookie(cookie_name(app_of(request)),token,max_age=SESSION_TTL,httponly=True,samesite="strict",secure=hosted,path="/")
     return session_view(key,expires)
 @app.get("/session")
 def current_session(request:Request):
-    token=request.cookies.get(SESSION_COOKIE)
+    app=app_of(request); token=request.cookies.get(cookie_name(app))
     persona=live_session(token) if token else None
+    if persona is not None and not admits(app,persona): persona=None   # fail closed: another app's role gets nothing
     if persona is None: fail(401,"Sign in required" if not token else "Session expired or signed out; sign in again")
     c=connect()
     try: expires=c.execute("SELECT expires FROM sessions WHERE token_hash=?",(token_hash(token),)).fetchone()["expires"]
@@ -1376,11 +1439,11 @@ def current_session(request:Request):
 def sign_out(request:Request):
     if not same_origin(request): fail(403,"Cross-site request refused")
     init()
-    token=request.cookies.get(SESSION_COOKIE)
+    name=cookie_name(app_of(request)); token=request.cookies.get(name)   # this app's session only (ADR-0004 D7)
     with tx() as c:
         if token and c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND revoked=0",(token_hash(token),)).fetchone():
             revoke(c,token); audit(c,"session","signout","session:"+token_hash(token)[:12])
-    r=Response(status_code=204); r.delete_cookie(SESSION_COOKIE,path="/"); return r
+    r=Response(status_code=204); r.delete_cookie(name,path="/"); return r
 
 # ---- §2.8 Accounts (G5): real sign-in for patients and hospital staff, replacing the shared demo passcode ----
 ACCOUNT_PREFIX="acct:"
@@ -1549,6 +1612,7 @@ def account_sign_in(body,request,response):
     if not ok or r is None or not r["password_hash"] or r["disabled"]:
         with tx() as c: audit(c,"anonymous","signin_fail",who)
         fail(401,"Wrong phone number, username or password")
+    refuse_other_app(request,r["role"])   # after the password check, so it reveals nothing about an unknown login
     return issue_session(ACCOUNT_PREFIX+r["id"],r["id"],request,response,verified_hash=r["password_hash"])
 def revoke_account_sessions(c,aid,keep=None):
     c.execute("UPDATE sessions SET revoked=1 WHERE persona=? AND revoked=0 AND token_hash IS NOT ?",(ACCOUNT_PREFIX+aid,keep))
@@ -1579,6 +1643,7 @@ class RegisterIn(BaseModel):
 def register(body:RegisterIn,request:Request,response:Response):
     if not same_origin(request): fail(403,"Cross-site request refused")
     if not registration_open(): fail(403,"Registration is closed")
+    refuse_other_app(request,"patient")   # a new account is a patient's: only the patient app (or an API client) creates one
     init()
     name=" ".join(body.name.split()); phone=norm_phone(body.phone)
     if not name: fail(422,"Name is required")
@@ -1604,7 +1669,7 @@ def change_password(body:PasswordIn,request:Request,id=Depends(identity)):
     if not passcode_ok(body.current,r["password_hash"]): fail(403,"Current password is wrong")
     check_password_rules(body.new)
     if body.new==body.current: fail(422,"Choose a new password")
-    pw=hash_password(body.new); token=request.cookies.get(SESSION_COOKIE); th=token_hash(token) if token else None
+    pw=hash_password(body.new); token=session_token(request); th=token_hash(token) if token else None
     with tx() as c:
         # Codex #112: only if nothing changed since the check (no reset, disable or other change) and this session is still
         # live. Otherwise a change already under way could undo an admin's reset.
@@ -2080,9 +2145,10 @@ def generate_times(c,tenant,actor,frm,to,pid,dry):
     for t in rows:
         length=t["slot_minutes"]*60; mine=[]
         cancelled={r["day"] for r in c.execute("SELECT day FROM cancelled_days WHERE hospital_id=? AND physician_id=?",(tenant,t["physician_id"]))}
-        # Every start this doctor already has here, withdrawn ones included (exact start), and the live ones (overlap).
-        known=c.execute("SELECT starts_at,withdrawn FROM slots WHERE hospital_id=? AND physician_id=? AND starts_at IS NOT NULL",(tenant,t["physician_id"])).fetchall()
-        exact={r["starts_at"] for r in known}; live=[r["starts_at"] for r in known if r["withdrawn"] is None]
+        # Every start this doctor already has here, withdrawn ones included (exact start), and the live ones (overlap), each
+        # live one by its own stored length (DA-248), not this template's.
+        exact={r[0] for r in c.execute("SELECT starts_at FROM slots WHERE hospital_id=? AND physician_id=? AND starts_at IS NOT NULL",(tenant,t["physician_id"]))}
+        live=live_times(c,tenant,t["physician_id"])
         weekdays={int(x) for x in t["weekdays"].split(",")}
         day=frm
         while day<=to:
@@ -2098,13 +2164,13 @@ def generate_times(c,tenant,actor,frm,to,pid,dry):
                     else:
                         sid=generated_id(tenant,t["physician_id"],start)
                         if c.execute("SELECT 1 FROM slots WHERE id=?",(sid,)).fetchone(): skipped["existing"]+=1; continue   # moved by hand
-                        mine.append((sid,start)); exact.add(start); live.append(start)
+                        mine.append((sid,start)); exact.add(start); live.append((start,length))
             day+=timedelta(days=1)
         if not dry:
             for sid,start in mine:
                 label=datetime.fromtimestamp(start,MANILA).strftime("%a %d %b %H:%M")
-                c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                          (sid,tenant,t["name"],t["specialty"],label,t["fee"],"unknown",now,t["physician_id"],start))
+                c.execute("INSERT INTO slots(id,hospital_id,physician,specialty,start_label,fee,coverage,updated,physician_id,starts_at,duration_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                          (sid,tenant,t["name"],t["specialty"],label,t["fee"],"unknown",now,t["physician_id"],start,t["slot_minutes"]))
                 audit(c,actor,"slot_generate",sid)
             if mine: time_opened(c,min(mine,key=lambda x:x[1])[0])   # §12.6: one offer per waiting patient per call
         created+=[sid for sid,_ in mine]

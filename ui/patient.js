@@ -40,7 +40,7 @@ function showWho(){
   accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
-  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
+  $('who').textContent='Signed in as '+whoName(session)+' ('+session.role+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
 // The account forms: sign in, create a patient account (when open) and change a password.
@@ -608,11 +608,6 @@ function showView(){
 function setView(v){view=v;showView();if(v==='queue'&&queueCtx&&current(queueCtx))loadQueue(queueCtx,true)}
 $('view-care').onclick=()=>setView('care');
 $('view-queue').onclick=()=>{setView('queue');toApp('views')};
-// "For hospitals" (ADR-0004 D2) is the one way from this app to the hospital apps. A patient signed in here is signed
-// out first, so no patient session ever reaches the hospital door.
-$('for-hospitals').onclick=e=>{
-  if(!session&&!pendingSignIn)return;   // signed out: the link simply opens
-  if(e&&e.preventDefault)e.preventDefault();
-  const to=$('for-hospitals').href;signOut().then(()=>{if(loc&&loc.assign)loc.assign(to)});
-};
+// "For hospitals" (ADR-0004 D2) is the one way from this app to the hospital apps: a plain link to the chooser page. Each
+// app has its own session (D7, TH-D8-L5), so the patient stays signed in here and no patient session reaches a hospital app.
 initTheme();loadLanguage();initEmergency();   // N16 theme, §21 Filipino table, emergency panel (app/ui/core.js)

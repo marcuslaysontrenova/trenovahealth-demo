@@ -15,13 +15,9 @@
     // ---- Page title, header and the language control
     'TrenovaHealth · Book hospital appointments': 'TrenovaHealth · Mag-book ng appointment sa ospital',
     'Find participating hospitals, doctors and open appointment times': 'Hanapin ang mga kalahok na ospital, doktor at bakanteng oras ng appointment',
-    'Hospital portal: your doctors, profiles and appointment times': 'Hospital portal: ang inyong mga doktor, profile at oras ng appointment',
     'Main': 'Pangunahin',
     'Find care': 'Maghanap',
-    'Bookings': 'Mga booking',
-    'My bookings': 'Aking mga booking',
     'About TrenovaHealth': 'Tungkol sa TrenovaHealth',
-    'Portal home': 'Simula ng portal',
     'Switch to dark mode': 'Lumipat sa dark mode',
     'Switch to light mode': 'Lumipat sa light mode',
     'Language': 'Wika',
@@ -105,68 +101,35 @@
     'Patients': 'Mga pasyente',
     'Find hospitals and doctors, hold a time, follow your bookings and waitlist.': 'Maghanap ng ospital at doktor, mag-hold ng oras, subaybayan ang iyong mga booking at waitlist.',
     'For hospitals': 'Para sa mga ospital',
-    "Hospital admins keep the doctor list and profiles. Scheduling staff or a doctor's secretary publish times and confirm holds.":
-      'Ang mga hospital admin ang nag-aalaga ng listahan at profile ng mga doktor. Ang scheduling staff o ang sekretarya ng doktor ang naglalathala ng oras at nagkukumpirma ng mga hold.',
-    'Go to the hospital portal': 'Pumunta sa hospital portal',
     'Our commitments': 'Ang aming mga pangako',
     'Private by design': 'Pribado mula sa disenyo',
     // DA (TH-D8-L2): the patient app's privacy line, true to §2.7 (the desk sees a name on confirmed visits, DA-206).
     'Only your doctor and the hospital team handling your appointment see your name, never what you are being seen for. Hospital admins see no bookings.':
       'Ang iyong doktor at ang team ng ospital na humahawak sa iyong appointment lamang ang nakakakita ng iyong pangalan, hindi kailanman kung para saan ka magpapatingin. Walang nakikitang booking ang mga hospital admin.',
-    'Staff confirm bookings without seeing who the patient is; admins see no bookings.':
-      'Kinukumpirma ng staff ang mga booking nang hindi nakikita kung sino ang pasyente; walang booking na nakikita ang mga admin.',
     'No paid rankings, ratings or reviews': 'Walang bayad na ranggo, rating o review',
     'Hospitals and doctors are listed alphabetically.': 'Nakalista ayon sa alpabeto ang mga ospital at doktor.',
     'Fees as each hospital lists them': 'Bayad ayon sa listahan ng bawat ospital',
     'HMO coverage is shown only when the hospital lists it.': 'Ipinapakita lamang ang HMO coverage kapag inilista ito ng ospital.',
 
     // ---- Hospital portal front page
-    'TrenovaHealth for hospitals': 'TrenovaHealth para sa mga ospital',
-    'Your listing,': 'Ang inyong listing,',
-    'kept by your team.': 'inaalagaan ng inyong team.',
-    "Patients see only what your hospital publishes here. Hospital admins keep the doctor list and profiles. Scheduling staff, or a doctor's secretary, publish appointment times and confirm patients' holds, without seeing what a patient is being seen for.":
-      'Ang inilalathala lamang ng inyong ospital dito ang nakikita ng mga pasyente. Ang mga hospital admin ang nag-aalaga ng listahan at profile ng mga doktor. Ang scheduling staff, o ang sekretarya ng doktor, ang naglalathala ng oras ng appointment at nagkukumpirma ng hold ng mga pasyente, nang hindi nakikita kung para saan nagpapatingin ang pasyente.',
-    'Sign in as scheduling staff': 'Mag-sign in bilang scheduling staff',
-    'Sign in as hospital admin': 'Mag-sign in bilang hospital admin',
-    'Hospital accounts are created by each hospital. There is no public sign-up. This preview uses sample accounts for Demo North Medical Center.':
-      'Ang bawat ospital ang gumagawa ng sarili nitong mga account. Walang pampublikong sign-up. Gumagamit ang preview na ito ng mga sample na account para sa Demo North Medical Center.',
-    '← Back to the patient site': '← Bumalik sa site para sa pasyente',
-    "Scheduling staff or doctor's secretary": 'Scheduling staff o sekretarya ng doktor',
     // DA-206: the desk sees who the visit is for (owner decision G1b-2), never what the patient is seen for (directive #11).
-    "Publish and verify appointment times, confirm holds and run reminders. You see the patient's name, the doctor and the time, never what the patient is being seen for.":
-      'Maglathala at mag-verify ng oras ng appointment, magkumpirma ng mga hold at magpatakbo ng mga paalala. Ang pangalan ng pasyente, ang doktor at ang oras ang nakikita mo, hindi kailanman kung ano ang ipinatitingin ng pasyente.',
-    "Holds and appointments at your hospital. On confirmed visits you see the patient's name, the doctor and the day and time, to check the patient in; never what the patient is being seen for. Each list that shows names is logged.":
-      'Mga hold at appointment sa iyong ospital. Sa mga kumpirmadong pagbisita, nakikita mo ang pangalan ng pasyente, ang doktor, at ang araw at oras, para ma-check in ang pasyente; hindi kailanman kung ano ang ipinatitingin ng pasyente. Nakatala ang bawat listahang may pangalan.',
     // DA-208 (owner decision 2026-12-28): listed once it has a doctor; the checklist says it is not ready yet.
-    'Listed now; not ready yet. Patients can already find your hospital. Finish the required steps below so that patients who find you can be served.':
-      'Nakalista na; hindi pa handa. Makikita na ng mga pasyente ang inyong ospital. Tapusin ang mga kinakailangang hakbang sa ibaba para mapagsilbihan ang mga pasyenteng makakahanap sa inyo.',
     // DA-216: the heading of a named desk or secretary booking, which carries no specialty.
     'Appointment': 'Appointment',
     // DA-211: the secretary's own heading and wording.
-    "Your doctors' bookings": 'Mga booking ng iyong mga doktor',
-    "Bookings with the doctors you work for, newest first. On requested and confirmed visits you see the patient's name and number, the doctor and the time; never what the patient is being seen for. Each view is logged.":
-      'Mga booking sa mga doktor na pinagtatrabahuhan mo, pinakabago muna. Sa mga hiniling at kumpirmadong pagbisita, nakikita mo ang pangalan at numero ng pasyente, ang doktor at ang oras; hindi kailanman kung ano ang ipinatitingin ng pasyente. Nakatala ang bawat pagtingin.',
-    'Hospital admin': 'Hospital admin',
-    'Add doctors, keep their profiles, languages and clinic hours current, and take a doctor off the listing. Admins have no access to bookings.':
-      'Magdagdag ng doktor, panatilihing napapanahon ang kanilang profile, wika at oras ng klinika, at alisin ang doktor sa listing. Walang access sa mga booking ang mga admin.',
 
     // ---- Notice, sign-in and accounts (§2.8)
     'LOCAL SYNTHETIC DEMO.': 'LOKAL NA SINTETIKONG DEMO.',
     'Fictional facilities, schedules, fees and identities only. No clinical advice, actual appointment or payment. For urgent medical needs, seek appropriate emergency care.':
       'Kathang-isip na pasilidad, iskedyul, bayad at pagkakakilanlan lamang. Walang payong medikal, tunay na appointment o bayad. Para sa agarang pangangailangang medikal, humingi ng angkop na pangangalaga sa emerhensiya.',
     'Sign in as': 'Mag-sign in bilang',
-    'Hospital account': 'Account ng ospital',
-    'Hospital accounts': 'Mga account ng ospital',
     'Demo passcode': 'Passcode ng demo',
     'Sign in': 'Mag-sign in',
     'Sign out': 'Mag-sign out',
     'Not signed in.': 'Hindi naka-sign in.',
     'Sign in with your account': 'Mag-sign in gamit ang iyong account',
-    'Sign in with your staff account': 'Mag-sign in gamit ang iyong staff account',
     'Sign in or create an account': 'Mag-sign in o gumawa ng account',
     'Your account': 'Ang iyong account',
-    'Your mobile number (patients) or the username your hospital gave you (staff).': 'Ang iyong mobile number (pasyente) o ang username na ibinigay ng iyong ospital (staff).',
-    'Mobile number or username': 'Mobile number o username',
     'Password': 'Password',
     'Sign in with account': 'Mag-sign in gamit ang account',
     'New patient? Create an account': 'Bagong pasyente? Gumawa ng account',
@@ -201,7 +164,7 @@
     'The password was not changed. Check the connection and try again.': 'Hindi napalitan ang password. Suriin ang koneksiyon at subukang muli.',
     'your account': 'iyong account',
     'Signed out — sign in again.': 'Na-sign out ka — mag-sign in muli.',
-    'Please check the highlighted values and try again.': 'Pakisuri ang mga naka-highlight na halaga at subukang muli.',
+    'The server refused these values. Check them and try again.': 'Tinanggihan ng server ang mga halagang ito. Suriin at subukang muli.',
     'Sign in to see this.': 'Mag-sign in para makita ito.',
     'Signing in…': 'Nagsa-sign in…',
     'Sign-in failed.': 'Hindi nakapag-sign in.',
@@ -247,9 +210,6 @@
 
     // ---- Workspace sections (static headings and notices)
     'Your holds and appointments, soonest first.': 'Ang iyong mga hold at appointment, pinakamalapit muna.',
-    'Your published times': 'Ang iyong mga nailathalang oras',
-    "Times your hospital has published for you, today and later. The hospital's scheduling staff change them.":
-      'Mga oras na inilathala ng iyong ospital para sa iyo, ngayon at sa mga susunod na araw. Ang scheduling staff ng ospital ang nagpapalit ng mga ito.',
     'OPD queue numbers': 'Mga numero sa pila ng OPD',
     'Waitlist and messages': 'Waitlist at mga mensahe',
     "Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is":
@@ -260,26 +220,6 @@
     ': nothing is sent by SMS or e-mail.': ': walang ipinapadala sa SMS o e-mail.',
     'Your waitlist': 'Ang iyong waitlist',
     'Messages': 'Mga mensahe',
-    'Doctor roster': 'Roster ng mga doktor',
-    "Your hospital's own listing. Doctors are": 'Ang sariling listing ng inyong ospital. Ang mga doktor ay',
-    'listed by your hospital, not verified': 'inilista ng inyong ospital, hindi beripikado',
-    'by TrenovaHealth. Deactivate a doctor here to hide them from patients and keep their history. To remove a doctor, or edit your hospital page and services, use the':
-      'ng TrenovaHealth. I-deactivate dito ang doktor para maitago sila sa mga pasyente at mapanatili ang kanilang kasaysayan. Para mag-alis ng doktor, o mag-edit ng page at mga serbisyo ng inyong ospital, gamitin ang',
-    'hospital admin app': 'app ng admin ng ospital',
-    "Appointments desks and doctors' secretaries now have their own": 'May sarili nang app ang mga appointments desk at ang mga sekretarya ng doktor:',
-    'appointments app': 'app ng mga appointment',
-    '. These screens stay here for now.': '. Nananatili muna rito ang mga screen na ito.',
-    'The hospital apps:': 'Ang mga app ng ospital:',
-    "(appointments desks and doctors' secretaries) ·": '(mga appointments desk at sekretarya ng doktor) ·',
-    'Staff accounts': 'Mga account ng staff',
-    "Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.":
-      'Mga sign-in account para sa scheduling staff ng inyong ospital at mga sekretarya ng doktor. Hindi kailanman ipinapakita rito ang mga account ng pasyente.',
-    'Reports': 'Mga ulat',
-    "Your hospital's own numbers, for planning and for reporting to others. Counts only: no patient is ever named or linked.":
-      'Mga sariling bilang ng inyong ospital, para sa pagpaplano at pag-uulat sa iba. Bilang lamang: walang pasyenteng pinapangalanan o iniuugnay.',
-    'Schedule': 'Iskedyul',
-    "Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.":
-      'Maglathala o mag-edit ng oras ng appointment ng inyong ospital, o gawin ang mga ito mula sa lingguhang template. Hindi mapapalitan o maaalis ang oras na may aktibong booking. I-verify ang oras para kumpirmahing tama pa ito; ang mga oras na hindi na-verify sa loob ng 24 oras ay lalabas na kailangang kumpirmahin.',
     'Saved doctors': 'Mga naka-save na doktor',
     'Only you can see this list. Hospitals and TrenovaHealth staff cannot.': 'Ikaw lamang ang nakakakita ng listahang ito. Hindi ito nakikita ng mga ospital at ng staff ng TrenovaHealth.',
     'Doctor profile': 'Profile ng doktor',
@@ -380,8 +320,6 @@
     'Time not published': 'Hindi pa nailathala ang oras',
     'Do not travel until it is confirmed.': 'Huwag munang bumiyahe hangga\'t hindi ito kumpirmado.',
     'Finish booking': 'Tapusin ang booking',
-    'Confirm': 'Kumpirmahin',
-    'Decline': 'Tanggihan',
     'Cancel': 'Kanselahin',
     'Booking cancelled. The time is open again.': 'Kinansela ang booking. Bukas na muli ang oras.',
     'This appointment time has passed.': 'Lumipas na ang oras ng appointment na ito.',
@@ -473,6 +411,8 @@
   const PATTERNS = [
     [/^Signed in as (.+) \(([a-z]+)(, [a-z0-9-]+)?\)\. Session ends at (\d\d:\d\d) Manila time\.$/,
       (m, who, r, t, end) => 'Naka-sign in bilang ' + only(who, SIGNED_IN_FALLBACK) + ' (' + r + (t || '') + '). Matatapos ang session nang ' + end + ', oras sa Maynila.'],
+    // QA-1 (#151): a validation refusal; the field names and the server's reasons stay as the server wrote them.
+    [/^Not saved\. Check (.+)\.$/, 'Hindi na-save. Suriin: $1.'],
     [/^Sign in required\. (.+)$/, (m, rest) => 'Kailangang mag-sign in. ' + only(rest, SIGN_IN_PROMPTS)],
     [/^Fee: ₱(\d+)(–₱\d+)?$/, 'Bayad: ₱$1$2'],
     [/^(\d+) open appointments?$/, '$1 bakanteng appointment'],

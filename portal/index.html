@@ -1,9 +1,9 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><base href="../"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
+<!doctype html><html lang="en" data-app="portal"><meta charset="utf-8"><base href="../"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>TrenovaHealth · Book hospital appointments</title>
 <link rel="stylesheet" href="ui/core.css"><style>.preview{margin:14px 0 4px;color:#526971;font-size:13px;text-align:center}#demo-progress{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#0b2540;color:#fff;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(3,15,30,.35);text-align:center}#demo-progress[hidden]{display:none}#demo-stale{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:70;margin:0;max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;background:#b42318;color:#fff;font-weight:600;text-align:center}#demo-stale[hidden]{display:none}#demo-reset{margin-left:6px;font-size:13px;padding:2px 8px}</style>
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0a5c66"/><path d="M20 9v22M9 20h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="29.5" cy="10.5" r="3.5" fill="#5fd0c6"/></svg>
-<div><h1>TrenovaHealth</h1><p class="tagline" id="tagline">Find participating hospitals, doctors and open appointment times</p></div></div>
-<nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find care</button><button id="nav-bookings" class="navlink" hidden>Bookings</button><button id="home-open" class="ghost" hidden>About TrenovaHealth</button>
+<div><h1>TrenovaHealth</h1><p class="tagline" id="tagline">Hospital portal: your doctors, profiles and appointment times</p></div></div>
+<nav class="nav" aria-label="Main"><button id="nav-find" class="navlink" hidden>Find care</button><button id="nav-bookings" class="navlink" hidden>Bookings</button><button id="home-open" class="ghost" hidden>Portal home</button>
 <details id="emergency" class="sos" data-no-boot><summary id="emergency-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Emergency</summary>
 <div class="sos-panel" role="region" aria-labelledby="sos-h">
 <h2 id="sos-h">In an emergency, call now</h2>
@@ -17,58 +17,16 @@
 <button id="theme" class="icon" aria-label="Switch to dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></nav>
 <div id="lang" class="lang" role="group" aria-label="Language" data-no-boot hidden><button id="lang-en" class="ghost" lang="en" aria-pressed="true" data-no-translate>English</button><span aria-hidden="true">|</span><button id="lang-fil" class="ghost" lang="fil" aria-pressed="false" data-no-translate>Filipino</button></div>
 </div><p id="lang-draft" class="lang-draft" hidden>Draft translation; tell us if something is unclear.</p></header><main>
-<section id="home" aria-label="About TrenovaHealth">
-<div class="hero"><div class="hero-text">
-<p class="eyebrow">Hospital appointments, made simple</p>
-<h2 class="hero-h">See open times. Hold one. <em>The hospital confirms.</em></h2>
-<p class="hero-p">TrenovaHealth shows participating hospitals, their doctors and the times they have published. Hold a time in a few taps; the hospital's scheduling staff confirm it, and you follow every booking in one place.</p>
-<div class="hero-ops"><button id="try-patient">Book an appointment</button><button id="try-how" class="secondary">How it works</button></div>
-<ul class="assure">
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Times published by the hospital</li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Confirmed by hospital staff</li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No paid rankings</li>
-</ul></div>
-<figure class="preview-ui" aria-label="Preview of the patient view, with sample data" role="img">
-<div class="pv pv-main" aria-hidden="true"><div class="row"><div class="av">DA</div><div class="who"><b>Dr. Demo A</b><span>Cardiology · Demo North Medical Center</span></div><span class="pill"><i></i>Confirmed</span></div>
-<div class="when"><span>Date <b>Tomorrow</b></span><span>Time <b>09:00</b></span><span>Fee <b>₱950</b></span></div></div>
-<div class="pv pv-side" aria-hidden="true"><h5>Open times · Pediatrics</h5><div class="times"><span>09:00</span><span class="on">10:30</span><span>14:00</span><span>15:30</span></div></div>
-</figure></div>
-<div class="band">
-<div class="home-sec"><h2 class="home-h">Find care by specialty</h2><p class="home-sub">Choose a specialty to see the hospitals and doctors that list it, with their open times and fees.</p>
-<div class="tiles">
-<button class="tile" id="spec-cardiology"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/><path d="M3.5 12h4l2-3 3 6 2-3h6"/></svg>Cardiology<span>Heart and blood vessels</span><em>View doctors →</em></button>
-<button class="tile" id="spec-pediatrics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/><path d="M10.5 8h.01M13.5 8h.01"/></svg>Pediatrics<span>Babies, children and teens</span><em>View doctors →</em></button>
-<button class="tile" id="spec-internal-medicine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v6a5 5 0 0 0 10 0V3"/><path d="M11 14v2a5 5 0 0 0 10 0v-2"/><circle cx="21" cy="12" r="1.5"/></svg>Internal Medicine<span>Adult check-ups and illness</span><em>View doctors →</em></button>
-<button class="tile" id="spec-all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M10 10h4M12 8v4M9 21v-4h6v4"/></svg>All hospitals<span>Browse every listing</span><em>Browse →</em></button>
-</div></div>
-<div class="home-sec"><h2 class="home-h" id="how-h">How it works</h2><p class="home-sub">Three steps, with the hospital in control of its own schedule.</p>
-<ol class="steps">
-<li><b>1</b><h3>Find a doctor</h3><p>Search by specialty or city. Hospitals list their own doctors, fees and times; TrenovaHealth does not rate or rank them.</p></li>
-<li><b>2</b><h3>Hold a time</h3><p>Holding reserves the time for a short while. It is not yet an appointment, and you can cancel it.</p></li>
-<li><b>3</b><h3>The hospital confirms</h3><p>The hospital's scheduling staff confirm the hold. You see "confirmed" in your bookings. If a doctor is full, join their waitlist.</p></li>
-</ol></div>
-<div class="home-sec"><h2 class="home-h">Built for patients, kept up to date by hospitals</h2><p class="home-sub">Every doctor, profile, fee and open time you see is entered by the hospital's own team in the hospital portal. Each hospital sees only its own data.</p>
-<div class="roles">
-<div class="role feature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><h3>Patients</h3><p>Find hospitals and doctors, hold a time, follow your bookings and waitlist.</p><button id="try-patient-2">Find a doctor</button></div>
-<div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>For hospitals</h3><p>Hospital admins keep the doctor list and profiles. Scheduling staff or a doctor's secretary publish times and confirm holds.</p><button id="open-portal" class="secondary">Go to the hospital portal</button></div>
-</div></div>
-<div class="home-sec"><ul class="trust" aria-label="Our commitments">
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Private by design</b><span>Staff confirm bookings without seeing who the patient is; admins see no bookings.</span></div></li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg><div><b>No paid rankings, ratings or reviews</b><span>Hospitals and doctors are listed alphabetically.</span></div></li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18v10H3z"/><circle cx="12" cy="12" r="2.5"/></svg><div><b>Fees as each hospital lists them</b><span>HMO coverage is shown only when the hospital lists it.</span></div></li>
-</ul></div>
-</div>
-</section>
 
-<section id="portal-home" aria-labelledby="portal-h" hidden>
+<section id="portal-home" aria-labelledby="portal-h">
 <div class="hero portal-hero"><div class="hero-text">
 <p class="eyebrow">TrenovaHealth for hospitals</p>
 <h2 class="hero-h" id="portal-h">Your listing, <em>kept by your team.</em></h2>
 <p class="hero-p">Patients see only what your hospital publishes here. Hospital admins keep the doctor list and profiles. Scheduling staff, or a doctor's secretary, publish appointment times and confirm patients' holds, without seeing what a patient is being seen for.</p>
 <div class="hero-ops"><button id="try-staff">Sign in as scheduling staff</button><button id="try-admin" class="secondary">Sign in as hospital admin</button></div>
 <p class="portal-note">Hospital accounts are created by each hospital. There is no public sign-up. This preview uses sample accounts for Demo North Medical Center.</p>
-<p class="portal-note"><span>The hospital apps:</span> <a id="portal-appt-link" href="/appointments/">appointments app</a> <span>(appointments desks and doctors' secretaries) ·</span> <a id="portal-admin-link" href="/admin/">hospital admin app</a></p>
-<p><button id="to-patient" class="ghost">← Back to the patient site</button></p>
+<p class="portal-note"><span>The hospital apps:</span> <a id="portal-appt-link" href="/appointments/">appointments app</a> <span>(appointments desks, doctors' secretaries and doctors) ·</span> <a id="portal-admin-link" href="/admin/">hospital admin app</a></p>
+<p><a id="to-patient" class="ghost" href="/">← Back to the patient site</a></p>
 </div></div>
 <div class="band"><div class="home-sec"><div class="roles">
 <div class="role"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2 2 4-4"/></svg><h3>Scheduling staff or doctor's secretary</h3><p>Publish and verify appointment times, confirm holds and run reminders. You see the patient's name, the doctor and the time, never what the patient is being seen for.</p></div>
@@ -76,35 +34,27 @@
 </div></div></div>
 </section>
 <p class="preview" id="demo-banner"><strong>MVP preview</strong> with sample hospitals and doctors: no real bookings or payments, and nothing leaves your browser. For urgent medical needs, seek emergency care. <span id="demo-status" role="status">Loading…</span> <button id="demo-reset" type="button" class="ghost" data-no-boot>Reset demo data</button></p>
-<div class="account"><div class="toolbar"><label><span id="persona-l">Sign in as</span><select id="persona"><optgroup id="og-patient" label="Patients"><option value="patient-a">Patient A</option><option value="patient-b">Patient B</option></optgroup><optgroup id="og-hospital" label="Hospital accounts" hidden><option value="desk-north">North appointments desk</option><option value="desk-central">Central appointments desk</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
+<div class="account"><div class="toolbar"><label><span id="persona-l">Hospital account</span><select id="persona"><optgroup id="og-hospital" label="Hospital accounts"><option value="desk-north">North appointments desk</option><option value="desk-central">Central appointments desk</option><option value="admin-north">North hospital admin</option><option value="admin-central">Central hospital admin</option><option value="secretary-north">North doctor's secretary</option><option value="doctor-north">North doctor (Dr. Demo A)</option></optgroup></select></label><label id="passcode-wrap" hidden>Demo passcode<input id="passcode" type="password" autocomplete="current-password" maxlength="200"></label><button id="signin">Sign in</button><button id="signout" class="secondary">Sign out</button></div>
 <p id="who" role="status" aria-live="polite">Not signed in.</p>
 <details id="acct-panel" class="acct-panel"><summary id="acct-summary">Sign in with your account</summary><div class="acct-forms">
 <form id="acct-form" class="acct-form" novalidate><h4>Your account</h4><p id="acct-note">Your mobile number (patients) or the username your hospital gave you (staff).</p><label>Mobile number or username<input id="acct-login" autocomplete="username" maxlength="60" autocapitalize="none" spellcheck="false"></label><label>Password<input id="acct-password" type="password" autocomplete="current-password" maxlength="200"></label><button id="acct-signin" type="submit">Sign in with account</button></form>
-<form id="register-form" class="acct-form" novalidate><h4>New patient? Create an account</h4><p id="register-note">For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.</p><label>Full name<input id="reg-name" autocomplete="name" maxlength="80"></label><label>Mobile number<input id="reg-phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="0917 123 4567"></label><label>Password (10 or more characters)<input id="reg-password" type="password" autocomplete="new-password" maxlength="200"></label><button id="reg-submit" type="submit">Create account</button></form>
+
 </div></details>
 <form id="pw-form" class="acct-form" novalidate hidden><h4 id="pw-h">Change your password</h4><p id="pw-note">Other devices signed in to this account are signed out.</p><label>Current password<input id="pw-current" type="password" autocomplete="current-password" maxlength="200"></label><label>New password (10 or more characters)<input id="pw-new" type="password" autocomplete="new-password" maxlength="200"></label><button id="pw-submit" type="submit">Change password</button></form>
-<!-- ---- §16 Data rights (G7): the patient's own data. Names no doctor, specialty or other health detail. ---- -->
-<details id="data-panel" class="acct-panel" hidden><summary>Your data</summary><div class="acct-forms">
-<div class="acct-form"><h4>Download my data</h4><p>Everything TrenovaHealth holds about you, in one file: your account, bookings, waitlist, saved doctors, queue numbers, messages and your own activity log. The file is made on this device and saved here; keep it somewhere safe.</p><button id="data-download" type="button">Download my data</button></div>
-<form id="delete-form" class="acct-form" novalidate hidden><h4>Delete my account</h4><p>This cannot be undone. Download your data first if you want a copy. Cancel any current booking or queue number before you delete.</p>
-<ul><li><strong>Erased:</strong> your name, mobile number and password, your waitlist, saved doctors and messages. You are signed out everywhere.</li><li><strong>Kept without your name or number:</strong> your past bookings and queue numbers, because hospitals need to count visits. Nothing links them to you.</li></ul>
-<label>Password<input id="delete-password" type="password" autocomplete="current-password" maxlength="200"></label><label>Type DELETE to confirm<input id="delete-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><button id="delete-submit" type="submit" class="danger">Delete my account</button></form>
-<p id="delete-persona" class="acct-form" hidden>Demo personas cannot be deleted. Create an account to try deleting one.</p>
-</div></details>
 </div>
 <p id="msg" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="workspace">
 <section id="setup-section" aria-labelledby="setup-h" hidden><div class="sec-h"><div><h2 id="setup-h">Finish setting up your hospital</h2><p class="sub" id="setup-sub">Patients can find your hospital as soon as one doctor is active, and can book any times you publish. Finish these steps first, so that patients who find you can be served. This list checks your hospital's data each time you open it.</p></div></div><p id="setup-status" class="notice" role="status" hidden></p><ol id="setup-list" class="setup-list"></ol></section>
-<section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><p class="notice" id="appt-app-note" hidden><span>Appointments desks and doctors' secretaries now have their own</span> <a id="appt-app-link" href="/appointments/">appointments app</a><span>. These screens stay here for now.</span></p><div id="bookings"></div></section>
+<section id="bookings-section" aria-labelledby="book-h"><div class="sec-h"><div><h2 id="book-h">Bookings</h2><p class="sub" id="book-sub">Your holds and appointments, soonest first.</p></div></div><p class="notice" id="appt-app-note" hidden><span>Appointments desks, doctors' secretaries and doctors now have their own</span> <a id="appt-app-link" href="/appointments/">appointments app</a><span>. These screens stay here for now.</span></p><div id="bookings"></div></section>
 <section id="doctor-times-section" aria-labelledby="doctor-times-h" hidden><div class="sec-h"><div><h2 id="doctor-times-h">Your published times</h2><p class="sub">Times your hospital has published for you, today and later. The hospital's scheduling staff change them.</p></div></div><div id="doctor-times"></div></section>
 <section id="queue-section" aria-labelledby="queue-h" hidden><div class="sec-h"><div><h2 id="queue-h">OPD queue numbers</h2><p class="sub" id="queue-sub"></p></div></div><p class="notice" id="queue-notice"><span></span></p><p class="sub" id="queue-updated" aria-live="polite"></p><div id="queue-mine"></div><div id="queue-clinics"></div></section>
-<section id="waitlist-section" aria-labelledby="wait-h" hidden><div class="sec-h"><div><h2 id="wait-h">Waitlist and messages</h2></div></div><p class="notice"><span>Join a doctor's waitlist from the doctor list. When a time opens you get a message here. A message is <strong>not a booking</strong>: another patient may book the time first. Messages are <strong>simulated</strong>: nothing is sent by SMS or e-mail.</span></p><h3>Your waitlist</h3><div id="waitlist"></div><h3>Messages</h3><div id="messages"></div></section>
+
 <section id="roster-section" aria-labelledby="roster-h" hidden><div class="sec-h"><div><h2 id="roster-h">Doctor roster</h2></div></div><p class="notice"><span>Your hospital's own listing. Doctors are <strong>listed by your hospital, not verified</strong> by TrenovaHealth. Deactivate a doctor here to hide them from patients and keep their history. To remove a doctor, or edit your hospital page and services, use the <a id="admin-app-link" href="/admin/">hospital admin app</a>.</span></p><div id="booking-settings" class="form"></div><div id="roster-add" class="form"></div><div id="roster"></div></section>
 <section id="accounts-section" aria-labelledby="accounts-h" hidden><div class="sec-h"><div><h2 id="accounts-h">Staff accounts</h2><p class="sub">Sign-in accounts for your hospital's scheduling staff and doctors' secretaries. Patients' accounts are never shown here.</p></div></div><div id="staff-add" class="form"></div><div id="staff-accounts"></div></section>
 <section id="reports-section" aria-labelledby="reports-h" hidden><div class="sec-h"><div><h2 id="reports-h">Reports</h2><p class="sub">Your hospital's own numbers, for planning and for reporting to others. Counts only: no patient is ever named or linked.</p></div></div><div id="report-form" class="form"></div><div id="report-out"></div><div id="audit-out"></div></section>
 <section id="clinics-section" aria-labelledby="clinics-h" hidden><div class="sec-h"><div><h2 id="clinics-h">OPD clinics</h2><p class="sub">Your hospital's OPD clinics, as patients see them. Add a clinic here; your scheduling staff then run its daily numbers and change its settings on their OPD desk screen.</p></div></div><div id="admin-clinics"></div><div id="clinic-add" class="form"></div></section>
 <section id="schedule-section" aria-labelledby="schedule-h" hidden><div class="sec-h"><div><h2 id="schedule-h">Schedule</h2></div></div><p class="notice"><span>Publish or edit your hospital's appointment times, or generate them from a weekly template. A time with an active booking cannot be changed or withdrawn. Verify a time to confirm it is still correct; times not verified for 24 hours show as needing confirmation.</span></p><div id="reminders" class="form"></div><div id="templates" class="form"></div><div id="generate" class="form"></div><div id="verify-week" class="form"></div><div id="cancel-day" class="form"></div><div id="schedule-form" class="form"></div><div id="schedule"></div></section>
-<section id="saved-section" aria-labelledby="saved-h" hidden><div class="sec-h"><div><h2 id="saved-h">Saved doctors</h2><p class="sub">Only you can see this list. Hospitals and TrenovaHealth staff cannot.</p></div></div><div id="saved" class="grid"></div></section>
+
 <section id="profile-section" aria-labelledby="profile-h" hidden><div class="sec-h"><div><h2 id="profile-h" tabindex="-1">Doctor profile</h2><p class="sub">The hospital wrote this profile. TrenovaHealth does not verify credentials.</p></div></div><div id="profile" class="profile"></div></section>
 <section id="directory-section" aria-labelledby="dir-h"><div class="sec-h"><div><h2 id="dir-h">Hospitals and doctors</h2><p class="sub">Listed alphabetically. TrenovaHealth does not rate or recommend providers. Doctors are listed by each hospital, not verified. HMO coverage and unpublished fees are not verified.</p></div></div><div class="toolbar"><label>Specialty<input id="specialty" maxlength="80" placeholder="e.g. Cardiology"></label><label>City<input id="city" maxlength="80" placeholder="e.g. Manila"></label><button id="search">Find care</button></div>
 <h3>Hospitals</h3><div id="hospitals" class="grid"></div><h3>Doctors</h3><div id="physicians" class="grid"></div></section>
@@ -124,40 +74,18 @@ let timers=[];  // live hold countdowns for the current view
 let visitTimer=null,visitDue=0;   // §4a: one refresh when the next visit button becomes allowed (Codex #109)
 let queueClinic=null;   // the clinic and day the desk is looking at; kept across refreshes for the same person only
 let queueCtx=null,queueSeen='',queueSeq=0,queueBusy=false;   // queueSeq: only the latest load may render (Codex #106)   // the queue's live-refresh context and the last data it rendered
-const heldFor=new Map();       // slot -> this patient's held booking whose submit has no server answer yet (Codex #108)
-let saved=new Map();          // 'hospital|doctor' -> saved entry, for the signed-in patient only (contract §13)
-let saveButtons=[];
-let savedSeq=0;               // only the latest saved-list request may draw it (Codex P2 on #88)
+const heldFor=new Map();       // shared with booking.js (the patient app's holds); never filled on this page
 let profileSeq=0;             // only the latest profile request may draw the panel (Codex P2 on #88)           // save toggles on screen, relabelled when the list arrives
 const expiryRefreshed=new Set(); // one refresh per expired hold, even if the client clock runs ahead of the server
 let expiryCheck=new Set();         // holds whose countdown ended: the next render reports what the server says happened
 // §2.8: the role and hospital come from the session, never from the persona string (an account's key is acct:<id>).
 /* ---- Identity (contract §2, #59; A13): the session cookie is the only identity the page sends ---- */
-// Two front doors (owner, 25 Dec; DA-107). Patients use the patient site. Hospital admins and scheduling staff (or a
-// doctor's secretary) keep the listing inside the hospital portal at .../portal/. The server enforces every role
-// either way; this decides which door the page shows. Signed in, the door follows the role; signed out, the address.
-let surface=surfaceOf(loc&&loc.pathname);
-const surfaceFor=role=>role==='desk'||role==='secretary'||role==='doctor'||role==='admin'?'portal':'patient';
-function surfaceUrl(s){return urlFor(loc.pathname,s)}
-// TH-D8-L2 (ADR-0004 D2): the patient app is its own page at the site root (app/patient.html). In a browser this page
-// is only the hospital door: whatever would show the patient door here opens the patient app instead, after any
-// sign-out already asked for has been sent. (Without a real location, as in the node tests, it keeps both doors.)
-let leaving=false;
-function setSurface(s,push){
-  if(s==='patient'&&loc&&typeof loc.assign==='function'){
-    if(!leaving){leaving=true;const to=urlFor(loc.pathname,'patient');signinChain.then(()=>loc.assign(to),()=>loc.assign(to))}
-    return;
-  }
-  if(s!==surface&&push&&loc&&typeof history!=='undefined'&&history.pushState){
-    const u=surfaceUrl(s);if(u!==loc.pathname)history.pushState({surface:s},'',u);
-  }
-  surface=s;const portal=s==='portal';
-  $('og-patient').hidden=portal;$('og-hospital').hidden=!portal;   // each door lists only its own accounts
-  $('persona-l').textContent=portal?'Hospital account':'Sign in as';
-  $('tagline').textContent=portal?'Hospital portal: your doctors, profiles and appointment times':'Find participating hospitals, doctors and open appointment times';
-  $('home-open').textContent=portal?'Portal home':'About TrenovaHealth';
-  if(String($('persona').value||'').startsWith('patient')===portal)$('persona').value=portal?'desk-north':'patient-a';
-}
+// TH-D8-L5 (ADR-0004 D7, DA-311): this page is the temporary hospital portal only. The patient app is its own page at
+// the site root, with its own session (th_session_patient): the server admits no patient account here (X-TH-App:
+// portal), so this page carries no patient door, no registration, no data-rights panel and no patient lists. It stays
+// for every hospital role until it is removed (doctors also use the appointments app since TH-D8-L3c, DA-307). Moving
+// between the apps signs no one out.
+const surface='portal';
 // §19 (G10): the doctor's portal wording.
 const DOCTOR_SUB='Your own bookings at your hospital, soonest first. You see the patient\'s name and number on requested and confirmed visits; each view is logged. Your desk confirms and cancels.';
 const DOCTOR_STATE={held:'Patient is still booking (2-minute hold)',requested:'Requested — your desk confirms or declines it'};
@@ -176,43 +104,35 @@ function clearWorkspace(text){
   $('roster-section').hidden=true;$('schedule-section').hidden=true;$('accounts-section').hidden=true;$('reports-section').hidden=true;$('report-form').replaceChildren();$('report-out').replaceChildren();$('audit-out').replaceChildren();reportSeq++;$('staff-add').replaceChildren();$('staff-accounts').replaceChildren();
   $('setup-section').hidden=true;$('setup-list').replaceChildren();$('setup-status').hidden=true;$('setup-status').textContent='';   // §20
   $('clinics-section').hidden=true;$('admin-clinics').replaceChildren();$('clinic-add').replaceChildren();   // §20, Codex on #120
-  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('waitlist-section').hidden=true;$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
-  saved=new Map();saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;$('profile').replaceChildren();$('profile-section').hidden=true;
+  $('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();$('queue-section').hidden=true;queueClinic=null;queueCtx=null;queueSeen='';queueSeq++;queueBusy=false;pendingKeys.clear();heldFor.clear();
+  $('profile').replaceChildren();$('profile-section').hidden=true;
   $('doctor-times').replaceChildren();$('doctor-times-section').hidden=true;
   $('appointments-section').hidden=false;$('bookings-section').hidden=false;   // no role's view survives a sign-in change
 }
 function showWho(){
-  if(session)setSurface(surfaceFor(session.role),true);
-  if(leaving){$('workspace').hidden=true;return}   // on the way to the patient app: draw nothing here
   const front=!session||homeOpen;
-  $('home').hidden=!(front&&surface==='patient');$('portal-home').hidden=!(front&&surface==='portal');$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
+  $('portal-home').hidden=!front;$('workspace').hidden=!session;$('home-open').hidden=!session||homeOpen;
   $('nav-find').hidden=$('nav-bookings').hidden=!session;$('tabbar').className='tabbar'+(session?' on':'');
   const r=session?session.role:null;
-  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='desk'||r==='secretary'?'Bookings':r==='doctor'?'Your patients':'My bookings';
+  $('nav-bookings').textContent=$('tab-bookings-t').textContent=r==='admin'?'Roster':r==='desk'||r==='secretary'?'Bookings':r==='doctor'?'Your patients':'Bookings';
   $('book-h').textContent=r==='desk'?'Bookings to confirm':r==='secretary'?'Your doctors\' bookings':r==='doctor'?'Your patients':'Bookings';
-  $('appt-app-note').hidden=!(r==='desk'||r==='secretary');   // DA-306 (TH-D8-L3b): the desk's own app
+  $('appt-app-note').hidden=!(r==='desk'||r==='secretary'||r==='doctor');   // TH-D8-L3c: doctors too   // DA-306 (TH-D8-L3b): the desk's own app
   $('book-sub').textContent=r==='desk'?STAFF_SUB:r==='secretary'?SECRETARY_SUB
-    :r==='doctor'?DOCTOR_SUB:'Your holds and appointments, soonest first.';
+    :r==='doctor'?DOCTOR_SUB:'';
   accountForms();
   if(!session){$('who').textContent='Not signed in.';$('signout').disabled=true;return}
   const ends=manila(session.expires).hm;
-  $('who').textContent='Signed in as '+(session.name||PERSONA_NAMES[session.persona]||'your account')+' ('+(session.scope?'secretary':session.role)+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
+  $('who').textContent='Signed in as '+whoName(session)+' ('+(session.scope?'secretary':session.role)+(session.tenant?', '+session.tenant:'')+'). Session ends at '+ends+' Manila time.';
   $('signout').disabled=false;
 }
-// The account forms: sign in, create a patient account (patient door, when open) and change a password.
+// The account forms: sign in with a staff account and change a password (patients register in the patient app).
 function accountForms(){
   const acct=!!(session&&session.account), forced=!!(acct&&session.must_change_password);
-  $('register-form').hidden=surface==='portal'||!registrationOpen;
-  // DA-153: on the demo (local mode, including the public demo site) nothing is real, so nobody should type real details.
-  $('register-note').textContent=authMode==='local'
-    ?'Demo only: use a made-up name and number. Everything stays in this demo; nothing is sent to the number.'
-    :'For booking only. Do not enter health details. Your number is used to sign in; nothing is sent to it.';
   $('acct-panel').hidden=!!session&&acct;   // signed in with an account: the panel is for someone else, so out of the way
-  $('acct-summary').textContent=surface==='portal'?'Sign in with your staff account':registrationOpen?'Sign in or create an account':'Sign in with your account';
+  $('acct-summary').textContent='Sign in with your staff account';
   $('pw-form').hidden=!acct;
   $('pw-h').textContent=forced?'Set your own password to continue':'Change your password';
   $('pw-note').textContent=forced?'Your hospital gave you a temporary password. Choose your own before you continue; only you should know it.':'Other devices signed in to this account are signed out.';
-  dataPanel();
   const personas=demoPersonas;   // DA-152: a hosted site without the demo passcode has no personas at all
   $('persona').disabled=!personas;$('signin').hidden=!personas;$('persona-l').hidden=!personas;$('persona').hidden=!personas;
 }
@@ -221,13 +141,6 @@ $('acct-form').onsubmit=e=>{
   const login=$('acct-login').value.trim(),password=$('acct-password').value;
   if(!login||!password){message('Enter your mobile number or username, and your password.',true);return}
   focus=null;return startSignIn('/session',{login,password},null,'');
-};
-$('register-form').onsubmit=e=>{
-  if(e&&e.preventDefault)e.preventDefault();
-  const name=$('reg-name').value.trim(),phone=$('reg-phone').value.trim(),password=$('reg-password').value;
-  if(!name||!phone){message('Enter your full name and mobile number.',true);return}
-  if(password.length<10){message('Choose a password of 10 or more characters.',true);return}
-  focus=null;return startSignIn('/accounts',{name,phone,password},'patient','Account created. You are signed in.');
 };
 $('pw-form').onsubmit=async e=>{
   if(e&&e.preventDefault)e.preventDefault();
@@ -249,99 +162,8 @@ $('pw-form').onsubmit=async e=>{
   }catch(err){if(seq===signinSeq)message('The password was not changed. Check the connection and try again.',true)}
   finally{$('pw-submit').disabled=false}
 };
-/* ---- §16 Data rights (G7): download my data, and delete my account (patients) ---- */
-const DELETE_WORD='DELETE';
-function dataPanel(){
-  const patient=!!(session&&session.role==='patient'&&!session.must_change_password),acct=patient&&!!session.account;
-  $('data-panel').hidden=!patient;if(!patient)$('data-panel').open=false;
-  $('delete-form').hidden=!acct;$('delete-persona').hidden=!patient||acct;   // a demo persona has no password to confirm with
-}
-// A Blob download: the file is made in this browser and nothing is stored on the server.
-function saveFile(name,text){
-  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download=name;
-  if(document.body)document.body.append(a);a.click();if(a.remove)a.remove();
-  if(typeof setTimeout==='function')setTimeout(()=>URL.revokeObjectURL(url),1000);else URL.revokeObjectURL(url);
-}
-$('data-download').onclick=async()=>{
-  if(!session||session.role!=='patient')return;
-  const seq=signinSeq,who=session.persona,b=$('data-download');b.disabled=true;
-  try{
-    const {status,ok,v}=await call('/account/data','GET',undefined,who);
-    if(seq!==signinSeq||!session||session.persona!==who)return;   // signed out or switched meanwhile: never save it
-    if(status===401){signedOut('Signed out — sign in again.');return}
-    if(!ok){message(typeof v.detail==='string'?v.detail:'Your data could not be downloaded.',true);return}
-    saveFile('trenovahealth-my-data-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(v,null,2));
-    message('Your data was saved as a file on this device.');
-  }catch(err){if(seq===signinSeq)message('Your data could not be downloaded. Check the connection and try again.',true)}
-  finally{b.disabled=false}
-};
-$('delete-form').onsubmit=async e=>{
-  if(e&&e.preventDefault)e.preventDefault();
-  if(!session||!session.account||session.role!=='patient')return;
-  const seq=signinSeq,who=session.persona,password=$('delete-password').value;
-  if($('delete-confirm').value.trim()!==DELETE_WORD){message('Type DELETE in capital letters to confirm.',true);return}
-  if(!password){message('Enter your password to confirm.',true);return}
-  $('delete-password').value='';$('delete-submit').disabled=true;   // taken; cleared now, whatever the outcome
-  // Codex P2 on #116: on the same ordered chain as sign-in and sign-out, so a sign-in made meanwhile waits for this reply.
-  const run=signinChain.then(async()=>{
-    if(seq!==signinSeq)return;   // the visitor moved on before it was sent: nothing is sent
-    try{
-      const {status,ok,v}=await call('/account/delete','POST',{password},who);
-      if(seq!==signinSeq||!session||session.persona!==who)return;
-      if(status===401){signedOut('Signed out — sign in again.');return}
-      if(!ok){message(typeof v.detail==='string'?v.detail:'Your account was not deleted.',true);return}
-      ++signinSeq;
-      signedOut('Your account was deleted. Your name, number, waitlist, saved doctors and messages are erased; past bookings are kept without your name.');
-      $('msg').className='';
-    }catch(err){if(seq===signinSeq)message('Your account was not deleted. Check the connection and try again.',true)}
-    finally{$('delete-submit').disabled=false}
-  });
-  signinChain=run;
-  return run;
-};
 function unconfirmed(n){return n?el('p',plural(n,'schedule needs','schedules need')+' provider confirmation'):null}
 function show(f){focus=f;refresh()}
-
-/* ---- Saved doctors (contract §13, N15): private to the patient (directive #11) ---- */
-const favKey=(h,p)=>h+'|'+p;
-function paintSave(b){const on=saved.has(b.key);b.textContent=on?'Saved':'Save';b.setAttribute('aria-pressed',String(on));
-  b.setAttribute('aria-label',(on?'Saved':'Save')+' '+b.who+' (only you can see your saved doctors)')}
-function saveButton(ctx,hospital_id,pid,who){
-  let b=el('button','');b.className='secondary save';b.key=favKey(hospital_id,pid);b.who=who;paintSave(b);saveButtons.push(b);
-  b.onclick=async()=>{
-    if(!current(ctx)||b.disabled)return;b.disabled=true;
-    const on=saved.has(b.key);
-    try{
-      await req(ctx,'/favourites/'+encodeURIComponent(hospital_id)+'/'+encodeURIComponent(pid),on?'DELETE':'PUT');
-      if(!current(ctx))return;
-      await loadSaved(ctx);
-      if(current(ctx))message(on?'Removed '+who+' from your saved doctors.':'Saved '+who+'. Only you can see your saved doctors.');
-    }catch(e){if(current(ctx))message(e.message,true)}
-    finally{b.disabled=false}
-  };
-  return b;
-}
-function renderSaved(ctx,rows){
-  saved=new Map(rows.map(r=>[favKey(r.hospital_id,r.physician_id),r]));
-  saveButtons=saveButtons.filter(b=>b.isConnected!==false);
-  $('saved').replaceChildren();$('saved-section').hidden=!rows.length;
-  for(const r of rows){
-    const status=r.taking_bookings?(r.open_slots?plural(r.open_slots,'open appointment','open appointments'):'No open appointments listed'):'No longer taking bookings at '+r.hospital;
-    let [c,b]=card(r.physician,r.specialty,[data(el('p',r.hospital+' · '+r.city)),wrap('chips',chip(status,r.taking_bookings&&r.open_slots?'brand':''))],
-      'View profile','View profile of '+r.physician+' at '+r.hospital,'doctor');
-    b.disabled=!r.taking_bookings;b.onclick=()=>{if(current(ctx))openProfile(ctx,r.hospital_id,r.physician_id)};
-    const sv=saveButton(ctx,r.hospital_id,r.physician_id,r.physician+' at '+r.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);
-    $('saved').append(c);
-  }
-  for(const b of saveButtons)paintSave(b);
-}
-async function loadSaved(ctx){
-  // loadSaved is the one list that reloads within a screen (after Save or Remove), so an older reply must lose.
-  const mine=++savedSeq;
-  try{const rows=await req(ctx,'/favourites');if(current(ctx)&&mine===savedSeq)renderSaved(ctx,rows)}
-  catch(e){if(current(ctx)&&mine===savedSeq&&!(e instanceof SignedOut))$('saved').replaceChildren(el('p','Saved doctors could not be loaded.'))}
-}
 
 /* ---- Doctor profile (contract §10.11, N13): as the hospital lists it, never "verified" ---- */
 async function openProfile(ctx,hospital_id,pid,quiet=false){
@@ -365,12 +187,9 @@ async function openProfile(ctx,hospital_id,pid,quiet=false){
   if(!p.open_times.length)times.append(el('p','No open appointments listed.'));
   for(const t of p.open_times){
     const label=t.time_label+(t.fee_php==null?'':' · ₱'+t.fee_php);
-    times.append(ctx.role==='patient'
-      ?action(ctx,label,()=>book(ctx,t.slot_id),false,label+', book with '+p.name)
-      :el('span',label));
+    times.append(el('span',label));
   }
   const acts=el('div','');acts.className='acts';
-  if(ctx.role==='patient')acts.append(saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital));
   let close=el('button','Close profile');close.className='secondary';close.onclick=()=>{++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null};
   acts.append(close);
   $('profile').replaceChildren(wrap('head',a,who),about,dl,el('h4','Open times'),times,
@@ -404,15 +223,6 @@ function renderDirectory(ctx,hospitals,physicians){
     let v=el('button','View profile');v.className='secondary';v.setAttribute('aria-label','View profile of '+p.name+' at '+p.hospital);
     v.onclick=()=>{if(current(ctx))openProfile(ctx,p.hospital_id,p.id)};
     b.parentNode?b.parentNode.append(v):c.append(v);
-    if(ctx.role==='patient'){
-      const sv=saveButton(ctx,p.hospital_id,p.id,p.name+' at '+p.hospital);b.parentNode?b.parentNode.append(sv):c.append(sv);   // §12.3: a waitlist is per doctor at a hospital, never a reservation
-      let w=action(ctx,'Notify me when a time opens',async()=>{
-        const e=await req(ctx,'/waitlist','POST',{hospital_id:p.hospital_id,physician_id:p.id,idempotency_key:crypto.randomUUID()});
-        return 'You are on the waitlist for '+p.name+' at '+p.hospital+'. When a time opens you get a message in this app. It is not a booking.'+
-          (e.open_slots?' '+plural(e.open_slots,'time is','times are')+' open now.':'');
-      },false,'Notify me when a time opens with '+p.name+' at '+p.hospital);
-      w.className='secondary';b.parentNode?b.parentNode.append(w):c.append(w);
-    }
     $('physicians').append(c);
   }
 }
@@ -479,7 +289,6 @@ function renderSlotList(ctx,slots){
     let st=el('span',AVAIL[s.availability]||s.availability);st.className='avail '+s.availability;
     left.append(data(el('h3',s.physician+' — '+s.specialty)),data(el('p',s.hospital+' · '+s.city)),el('p',s.time_label+' · '+(s.fee_php==null?'Fee unknown':'₱'+s.fee_php)+' · HMO unknown'),st);
     row.append(t,left);
-    if(ctx.role==='patient')row.append(wrap('ops',action(ctx,'Book this time',()=>book(ctx,s.id),s.availability!=='available','Book this time with '+s.physician+', '+s.time_label)));
     $('slots').append(row);
   }
 }
@@ -655,44 +464,7 @@ async function loadDoctorTimes(ctx){
   }catch(e){if(current(ctx)&&!(e instanceof SignedOut))$('doctor-times').replaceChildren(el('p','Your times could not be loaded.'))}
 }
 
-/* ---- Waitlist, simulated messages and reminders (contract §12; A17, A18) ---- */
-const WAIT={waiting:'Waiting for a time',booked:'Ended: you held a time with this doctor',left:'You left this waitlist',closed:'Closed: the doctor is no longer taking bookings here'};
-const KIND={waitlist_offer:'A time opened',waitlist_closed:'Waitlist closed',reminder_24h:'Appointment reminder',hospital_cancel:'Cancelled by the hospital',queue_day_cancel:'Cancelled by the hospital'};
-function renderWaitlist(ctx,entries,msgs){
-  $('waitlist').replaceChildren();$('messages').replaceChildren();
-  // An empty section only pushes search further down a phone screen; it appears once there is something in it.
-  $('waitlist-section').hidden=!entries.length&&!msgs.length;
-  if(!entries.length)$('waitlist').append(el('p','You are not on any waitlist. Use "Notify me when a time opens" on a doctor.'));
-  for(const w of entries){
-    let row=el('article','');row.className='item';let left=el('div','');
-    left.append(data(el('h4',w.physician+' at '+w.hospital)),el('p',WAIT[w.state]||w.state));
-    if(w.state==='waiting'&&w.open_slots)left.append(el('p',plural(w.open_slots,'time is','times are')+' open now: see Available appointments.'));
-    row.append(left);
-    if(w.state==='waiting'){
-      let ops=el('div','');ops.className='ops';
-      ops.append(action(ctx,'Leave waitlist',async()=>{await req(ctx,'/waitlist/'+w.id+'/leave','POST');return 'You left the waitlist for '+w.physician+' at '+w.hospital+'.'},
-        false,'Leave waitlist for '+w.physician+' at '+w.hospital));
-      row.append(ops);
-    }
-    $('waitlist').append(row);
-  }
-  if(!msgs.length)$('messages').append(el('p','No messages yet.'));
-  for(const m of msgs){
-    let row=el('article','');row.className='item';let left=el('div','');
-    left.append(el('h4',KIND[m.kind]||m.kind),data(el('p',m.body)),el('p','Simulated message, not sent by SMS or e-mail · '+when(m.created)));
-    row.append(left);$('messages').append(row);
-  }
-}
-async function loadWaitlist(ctx){
-  $('waitlist').replaceChildren(el('p','Loading waitlist…'));$('messages').replaceChildren(el('p','Loading messages…'));
-  try{
-    const [entries,msgs]=await Promise.all([req(ctx,'/waitlist'),req(ctx,'/messages')]);
-    if(current(ctx))renderWaitlist(ctx,entries,msgs);
-  }catch(e){
-    if(!current(ctx))return;
-    $('waitlist').replaceChildren(el('p','The waitlist could not be loaded.'));$('messages').replaceChildren(el('p','Messages could not be loaded.'));
-  }
-}
+/* ---- Simulated reminders (contract §12; A18): the desk's tool ---- */
 function renderReminders(ctx){
   $('reminders').replaceChildren(el('h3','Reminders'),
     el('p','Create a simulated reminder for each confirmed booking at your hospital in the next 24 hours. Each booking gets one, however often you press this. Nothing is sent by SMS or e-mail.'),
@@ -712,14 +484,7 @@ async function loadQueue(ctx,quiet=false){
   queueBusy=true;
   if(!quiet){queueSeen='';$('queue-mine').replaceChildren(el('p','Loading…'));$('queue-clinics').replaceChildren()}
   try{
-    if(r==='patient'){
-      $('queue-sub').textContent='Take a number for a hospital outpatient clinic instead of lining up early.';
-      queueNotice('A number is not an appointment time. Watch "Now serving" and go when your number is near. Some numbers are kept for people who come without a phone. Bring what the clinic asks for.');
-      const [mine,hosps]=await Promise.all([req(ctx,'/queue/tickets'),req(ctx,'/hospitals')]);
-      const days=[manilaDay(),manilaDay(1)];
-      const lists=await Promise.all(hosps.flatMap(h=>days.map(d=>req(ctx,'/hospitals/'+encodeURIComponent(h.id)+'/clinics?date='+d).then(cs=>cs.map(c=>({...c,hospital:h.name}))))));
-      if(latest()&&changed([mine,lists]))renderQueuePatient(ctx,mine,lists.flat());
-    }else if(r==='desk'){
+    if(r==='desk'){
       $('queue-sub').textContent='Your hospital\'s OPD desk: numbers, walk-ins and "now serving".';
       queueNotice('You see numbers and references only, never who holds a number. Check a patient in by the reference they show. Walk-in numbers store no name: write the number down for the patient.');
       const clinics=await req(ctx,'/hospitals/'+ctx.tenant+'/clinics');
@@ -750,73 +515,8 @@ if(typeof setInterval==='function')setInterval(()=>{
   if(actionsInFlight||queueBusy)return;   // never rebuild under a click being answered, and never overlap a load still out
   loadQueue(c,true);
 },20000);
-// The one Manila-day rule on this screen, as the server's travel answer `past` (§15.1): a day before today has passed.
-// Codex on #132 (5074500382): a number left `called` overnight must never tell its holder to go to yesterday's clinic.
-const dayPassed=date=>date<manilaDay();
-function ticketStatus(t){
-  if(t.state==='cancelled'&&t.hospital_cancel_reason)   // §15.2: the hospital cancelled the clinic day
-    return 'Cancelled by the hospital — '+(CANCEL_WORDS[t.hospital_cancel_reason]||'a hospital scheduling change')+'. Do not travel for this number.';
-  const live=t.state==='waiting'||t.state==='called';
-  if(live&&dayPassed(t.date))return 'This day has passed. Do not travel for this number.';
-  const status={waiting:'Waiting',called:'Called — go to the clinic now',done:'Seen',no_show:'Marked absent',cancelled:'Cancelled'}[t.state]||t.state;
-  return status+(t.state==='waiting'?'. Now serving: '+(t.now_serving??'not started yet')+'. Ahead of you: '+t.ahead+'.':'.');
-}
-function ticketLine(t){
-  const lines=[el('strong','Number '+t.ticket_no),el('span',' · '+t.clinic.name+' · '+(t.clinic.hospital||'')+' · '+dayLabel(t.date))];
-  const p=el('p','');p.append(...lines);
-  const st=el('p',ticketStatus(t));
-  return [p,st,el('p','Reference '+t.reference+' (show this at the desk)')];
-}
-// §15.1 (G2, PGH P1) before you travel. The server decides each day's answer (`travel`); these are its words.
+// The desk's date for what to bring (§15.1); the patient's ticket and travel answers live in the patient app.
 const dateOnly=epoch=>{const m=manila(epoch);return m.d+' '+m.mo+' '+new Date(epoch*1000).toLocaleDateString('en-PH',{year:'numeric',timeZone:'Asia/Manila'})};
-const TRAVEL={
-  past:'This day has passed.',
-  no_clinic:'No clinic on this day. Do not travel for this clinic.',
-  closed:'Closed by the hospital for this day: no numbers, including walk-ins. Do not travel for this clinic.',
-  full:'Full for app numbers. A few numbers are kept for walk-ins at the hospital, first come, first served; they may also run out.',
-  not_open:null,   // needs the opening time: see travelText
-  open:'Numbers are available. Get a number before you travel.'};
-function travelText(c,d){return d.travel==='not_open'?'Do not travel yet. Numbers for this day open at '+c.opens_at+' the day before.':(TRAVEL[d.travel]||'Check with the hospital before you travel.')}
-function requirementsLines(c){
-  if(!c.requirements)return [el('p','The hospital has not listed what to bring. Ask the hospital before you travel.')];
-  const out=[el('p','Bring: '+c.requirements)];
-  const dated=typeof c.requirements_updated==='number';
-  out.push(el('p',!dated?'The hospital has not dated this list. Check with the hospital before you travel.'
-    :c.requirements_stale?'Last updated by the hospital on '+dateOnly(c.requirements_updated)+', more than 90 days ago. It may have changed: check with the hospital before you travel.'
-    :'Last updated by the hospital on '+dateOnly(c.requirements_updated)+'.'));
-  return out;
-}
-function renderQueuePatient(ctx,mine,clinics){
-  const box=$('queue-mine');box.replaceChildren(el('h3','My numbers'));
-  const live=mine.filter(t=>t.state==='waiting'||t.state==='called');
-  if(!mine.length)box.append(el('p','You have no numbers. Choose a clinic below.'));
-  for(const t of mine){
-    const item=el('div','');item.className='card';item.append(...ticketLine(t));
-    if(t.state==='waiting'&&!dayPassed(t.date))item.append(action(ctx,'Give up this number',async()=>{await req(ctx,'/queue/tickets/'+encodeURIComponent(t.id)+'/cancel','POST');return 'You gave up number '+t.ticket_no+'.'},false,'Give up this number: number '+t.ticket_no+', '+t.clinic.name));
-    box.append(item);
-  }
-  const list=$('queue-clinics');list.replaceChildren(el('h3','Clinics'));
-  const byId=new Map();for(const c of clinics){if(!byId.has(c.id))byId.set(c.id,{c,days:[]});byId.get(c.id).days.push(c)}
-  if(!byId.size)list.append(el('p','No clinics take numbers yet.'));
-  for(const {c,days} of byId.values()){
-    const item=el('div','');item.className='card';
-    item.append(data(el('h4',c.name+' · '+c.hospital)));
-    item.append(el('h5','Before you travel'),...requirementsLines(c));
-    for(const d of days){
-      const have=live.some(t=>t.clinic.id===c.id&&t.date===d.date);
-      // Codex on #132: the server's "no clinic" (or "past") outranks a held number; never tell a holder to travel to a
-      // clinic that is not running. A day closed for new numbers still serves the numbers already issued.
-      const note=have&&d.travel!=='no_clinic'&&d.travel!=='past'&&!dayPassed(d.date)?'You have a number for this day. Bring the items above and your reference.':travelText(c,d);
-      const row=el('p',dayLabel(d.date)+': ');
-      row.append(el('span',note));
-      if(!have&&d.travel==='open')row.append(action(ctx,'Get a number',async()=>{
-        const t=await issueOnce('app',c.id,d.date,key=>req(ctx,'/queue/tickets','POST',{clinic_id:c.id,date:d.date,idempotency_key:key}));
-        return 'Your number is '+t.ticket_no+' for '+c.name+', '+dayLabel(t.date)+'. Reference '+t.reference+'.'},false,'Get a number for '+c.name+', '+dayLabel(d.date)));
-      item.append(row);
-    }
-    list.append(item);
-  }
-}
 // §15.1: the desk keeps each clinic's days, numbers and requirements. Patients see the date the requirements last changed.
 const WEEKDAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 // Unsaved edits survive the desk's 20-second refresh, which rebuilds this form when the queue changes (Codex #111).
@@ -1182,7 +882,6 @@ async function loadSetup(ctx){
 /* ---- Page ---- */
 let sideLoads=[];
 async function refresh(successMessage=''){
-  if(leaving)return;
   if(!session){clearWorkspace('Sign in to see this.');return}
   if(session.must_change_password){   // §2.8: nothing else works until the temporary password is replaced
     ++generation;clearWorkspace('Set your own password first.');$('appointments-section').hidden=$('bookings-section').hidden=true;
@@ -1194,14 +893,12 @@ async function refresh(successMessage=''){
   $('slots').replaceChildren(el('p','Loading appointments…'));
   $('bookings').replaceChildren(el('p','Loading bookings…'));
   $('schedule').replaceChildren();$('schedule-form').replaceChildren();$('templates').replaceChildren();$('generate').replaceChildren();$('cancel-day').replaceChildren();$('verify-week').replaceChildren();$('roster').replaceChildren();$('roster-add').replaceChildren();$('booking-settings').replaceChildren();
-  $('waitlist').replaceChildren();$('messages').replaceChildren();$('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();
-  // Saved doctors and an open profile belong to the person who opened them: cleared on every refresh and identity change.
-  saveButtons=[];$('saved').replaceChildren();$('saved-section').hidden=true;
+  $('reminders').replaceChildren();$('queue-mine').replaceChildren();$('queue-clinics').replaceChildren();
+  // An open profile belongs to the person who opened it: cleared on every identity change.
   if($('profile').persona!==ctx.persona){++profileSeq;$('profile-section').hidden=true;$('profile').replaceChildren();$('profile').open=null}
   $('profile').persona=ctx.persona;
-  if(r!=='patient')saved=new Map();
-  $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r!=='patient'&&r!=='desk';$('schedule-section').hidden=r!=='desk';$('waitlist-section').hidden=r!=='patient';
-  // A secretary manages bookings; only patients book.
+  $('roster-section').hidden=r!=='admin';$('queue-section').hidden=r!=='desk';$('schedule-section').hidden=r!=='desk';
+  // A secretary manages bookings; only patients book (in the patient app).
   $('appointments-section').hidden=r==='admin'||r==='secretary'||r==='doctor';$('bookings-section').hidden=r==='admin';
   $('doctor-times-section').hidden=r!=='doctor';
   const shown=successMessage||'Loading…';message(shown);
@@ -1211,7 +908,6 @@ async function refresh(successMessage=''){
   // Not awaited here (a slow list never delays the booking view), but kept so a scroll can wait for the layout to settle.
   sideLoads=[loadDirectory(ctx)];
   if(r==='desk'){sideLoads.push(loadSchedule(ctx),loadQueue(ctx));renderReminders(ctx)}
-  if(r==='patient')sideLoads.push(loadWaitlist(ctx),loadSaved(ctx),loadQueue(ctx));
   if(r==='doctor')sideLoads.push(loadDoctorTimes(ctx));
   // Same person: rebuild the open profile in this context, so its actions work and its open times are current.
   const op=$('profile').open;if(op&&!$('profile-section').hidden)sideLoads.push(openProfile(ctx,op.hospital_id,op.pid,true));
@@ -1227,7 +923,7 @@ async function refresh(successMessage=''){
     const bookings=await req(ctx,'/bookings');
     if(!current(ctx))return;
     // Render only after both responses belong to the same active context.
-    renderSlots(ctx,slots);if(r==='patient')renderBookings(ctx,bookings,slots);else renderDeskBookings(ctx,bookings);
+    renderSlots(ctx,slots);renderDeskBookings(ctx,bookings);
     if(!current(ctx))return;   // an ended countdown may already have started a newer refresh
     // A countdown only prompts a check; the message reports the server's state (a hold may have been confirmed meanwhile).
     const checked=bookings.filter(b=>expiryCheck.has(b.id)&&b.state!=='held');for(const b of checked)expiryCheck.delete(b.id);
@@ -1268,68 +964,34 @@ function tryAs(persona,specialty,target){
   if(session&&session.persona===persona){homeOpen=false;showWho();refresh().then(()=>toApp(target));return}
   signIn(persona);signinChain.then(()=>toApp(target));
 }
-$('try-patient').onclick=$('try-patient-2').onclick=()=>tryAs('patient-a',undefined,'workspace');
 $('try-staff').onclick=()=>tryAs('desk-north',undefined,'workspace');
 $('try-admin').onclick=()=>tryAs('admin-north',undefined,'workspace');
-// Changing door with the other door's account signed in signs it out: a hospital account never browses the patient
-// site signed in, and a patient never reaches the portal signed in.
-// The account this tab has, or is signing in as: a sign-in still in flight counts (Codex, #95), so its late reply
-// can never pull the visitor back through the door they just left.
-function leaveDoorFor(s){
-  // An account sign-in's role is unknown until it answers, so any door change cancels it (Codex #113). signOut() runs
-  // after it on the same chain, so the session the server may still create is ended too.
-  if(!session&&pendingSignIn&&pendingSignIn.role===null){focus=null;signOut();return}
-  const role=session?session.role:pendingSignIn?pendingSignIn.role:null;
-  if(role&&surfaceFor(role)!==s){focus=null;signOut()}
-}
-let doorMoves=0;   // counts explicit door changes, so a session restored afterwards for the other door is dropped
-function goSurface(s){
-  ++doorMoves;leaveDoorFor(s);
-  homeOpen=false;setSurface(s,true);showWho();toApp(s==='portal'?'portal-home':'home');
-}
-$('open-portal').onclick=()=>goSurface('portal');
+// ADR-0004 D3/D4: the hospital apps' own addresses; the way back is a plain link to the patient app (it signs no one
+// out: each app has its own session, TH-D8-L5).
 $('admin-app-link').href=$('portal-admin-link').href=siteRoot(loc&&loc.pathname)+'admin/';
-$('appt-app-link').href=$('portal-appt-link').href=siteRoot(loc&&loc.pathname)+'appointments/';   // ADR-0004 D4 (TH-D8-L3b)
-// ADR-0004 D3 (TH-D8-L4b): the admin app, from either door
-$('to-patient').onclick=()=>goSurface('patient');
-if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('popstate',()=>{
-  const s=surfaceOf(location.pathname);
-  ++doorMoves;leaveDoorFor(s);
-  setSurface(s,false);showWho();
-});
-setSurface(surface,false);
-$('try-how').onclick=()=>toApp('how-h');
-$('spec-cardiology').onclick=()=>tryAs('patient-a','Cardiology','directory-section');
-$('spec-pediatrics').onclick=()=>tryAs('patient-a','Pediatrics','directory-section');
-$('spec-internal-medicine').onclick=()=>tryAs('patient-a','Internal Medicine','directory-section');
-$('spec-all').onclick=()=>tryAs('patient-a','','directory-section');
-$('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp(surface==='portal'?'portal-home':'home')};
+$('appt-app-link').href=$('portal-appt-link').href=siteRoot(loc&&loc.pathname)+'appointments/';
+$('to-patient').href=siteRoot(loc&&loc.pathname);
+$('home-open').onclick=$('tab-home').onclick=()=>{homeOpen=true;showWho();toApp('portal-home')};
 const leaveHome=()=>{if(homeOpen){homeOpen=false;showWho()}};
 $('nav-find').onclick=$('tab-find').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'directory-section':'directory-section')};
 $('nav-bookings').onclick=$('tab-bookings').onclick=()=>{leaveHome();toApp(session&&session.role==='admin'?'roster-section':'bookings-section')};
 $('tab-account').onclick=()=>{leaveHome();if(demoPersonas){toApp('persona');if($('persona').focus)$('persona').focus()}else{$('acct-panel').open=true;toApp('acct-panel');if($('acct-login').focus)$('acct-login').focus()}};
-initTheme();loadLanguage();initEmergency();   // N16 theme, §21 Filipino table, emergency panel (app/ui/core.js)
+initTheme();loadLanguage('ui/i18n_fil_hospital.js');initEmergency();   // N16 theme, §21 Filipino table, emergency panel (app/ui/core.js)
 
 async function start(){
   const seq=signinSeq;   // anything the user does meanwhile (sign in, out, switch) wins over this bootstrap
-  const moves=doorMoves; // and so does a door change (Codex, #95)
   showWho();clearWorkspace('Loading…');
   try{const h=await call('/health');if(h.ok&&h.v.auth_mode){authMode=h.v.auth_mode;
-    demoPersonas=h.v.demo_personas!==false;registrationOpen=h.v.registration_open===true}}catch(e){}
+    demoPersonas=h.v.demo_personas!==false}}catch(e){}
   $('passcode-wrap').hidden=authMode!=='hosted'||!demoPersonas;
   if(!demoPersonas)$('acct-panel').open=true;   // DA-152: accounts are the only way in
   accountForms();
   if(seq!==signinSeq)return;
   const s=await call('/session').catch(()=>({ok:false,v:{}}));
   if(seq!==signinSeq)return;
-  // The visitor changed door while the session was being restored: a session for the other door is ended, never
-  // restored, so its late reply cannot pull them back through the door they left (Codex, #95).
-  if(s.ok&&doorMoves!==moves&&surfaceFor(asSession(s.v).role)!==surface){focus=null;return signOut()}
-  // TH-D8-L2: in a browser this page is the hospital door only; a patient session found here is ended, not carried over.
-  if(s.ok&&loc&&typeof loc.assign==='function'&&surfaceFor(s.v.role)==='patient'){
-    focus=null;signOut();if(authMode==='local')return signIn($('persona').value);return}   // locally, as below: the first hospital persona
   if(s.ok){session=asSession(s.v);if(PERSONA_NAMES[s.v.persona])$('persona').value=s.v.persona;showWho();return refresh()}
-  if(authMode==='local'){message('');return}   // public demo: start on the front page
+  // QA #151 (TH-D8-L5, ADR-0004 D8): no staff auto sign-in. Locally the persona list is the way in; hosted, the passcode.
+  if(authMode==='local'){message('Choose a hospital account and Sign in.');return}
   signedOut('Sign in required. '+signInPrompt());$('msg').className='';
 }
 showWho();$('passcode-wrap').hidden=true;message('');   // public demo: front page, no runtime yet (DA-89)

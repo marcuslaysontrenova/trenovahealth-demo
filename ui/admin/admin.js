@@ -546,7 +546,7 @@ function adminLanguage(){
 }
 
 /* ---- Start: the admin app opens on its sign-in screen, never signed in by itself (ADR-0004 D8) ---- */
-for(const a of document.querySelectorAll?document.querySelectorAll('a[data-app]'):[])a.href=ADMIN_ROOT+(a.getAttribute('data-app')==='portal'?'portal/':'');
+for(const a of document.querySelectorAll?document.querySelectorAll('a[data-app]'):[]){const t=a.getAttribute('data-app');a.href=ADMIN_ROOT+(t==='patient'?'':t+'/')}   // QA #151 (L5): the appointments app, not the old portal
 initTheme();adminLanguage();
 async function adminStart(){
   const seq=signinSeq;

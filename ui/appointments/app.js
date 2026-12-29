@@ -42,10 +42,12 @@ function when(epoch){const t=new Date((epoch+8*3600)*1000),p=n=>String(n).padSta
 /* ---- Session, identity and requests ---- */
 const S={session:null,scope:null,gen:0,tab:'bookings',authMode:'local',personas:true,clinic:null,day:null,doctor:'',
   queueSeq:0,queueBusy:false,inFlight:0,edit:null};
-const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary",'doctor-north':'North doctor (Dr. Demo A)'};
+const PERSONA_NAMES={'desk-north':'North appointments desk','desk-central':'Central appointments desk','secretary-north':"North doctor's secretary",'doctor-north':'North doctor (Dr. Demo A)',
+  'admin-north':'North hospital admin','admin-central':'Central hospital admin','patient-a':'Patient A','patient-b':'Patient B'};
 // D7: another role signed in here gets a plain note and a link to its own screens. Nothing of the appointments app loads.
 const OTHER_APP={patient:['','Patients book and manage their own appointments in the patient app.','Open the patient app'],
-  admin:['portal/','Hospital admins manage doctors, accounts and settings in the hospital portal.','Open the hospital portal'],
+  // QA #151 (TH-D8-L5): admins go to the admin app.
+  admin:['admin/','Hospital admins manage doctors, accounts and settings in the hospital admin app.','Open the hospital admin app'],
 };
 // The site root: '/' on the server, the demo's folder on the public demo (this page lives one level below it).
 function siteRoot(){try{return new URL('../',location.href).pathname}catch(e){return '/'}}
@@ -59,7 +61,8 @@ class SignedOut extends Error{}
 async function call(path,method='GET',body,expect){
   // The HttpOnly cookie is the identity. X-Session-Persona is this tab's expectation: if another tab signed in as
   // someone else, the server refuses (§2.4) instead of acting as them.
-  const headers={'Content-Type':'application/json',...(expect?{'X-Session-Persona':expect}:{})};
+  // ADR-0004 D7 (TH-D8-L5): this app's own session (cookie th_session_appointments); the server admits secretaries only.
+  const headers={'Content-Type':'application/json','X-TH-App':'appointments',...(expect?{'X-Session-Persona':expect}:{})};
   const r=await fetch(path,{method,credentials:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})});
   let v={};try{v=await r.json()}catch(e){}
   return {status:r.status,ok:r.ok,v};
@@ -67,18 +70,36 @@ async function call(path,method='GET',body,expect){
 async function req(ctx,path,method='GET',body){
   const {status,ok,v}=await call(path,method,body,ctx.persona);
   if(status===401){if(current(ctx))signedOut('Signed out — sign in again.');throw new SignedOut('Signed out — sign in again.')}
-  if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the values and try again.'),{status});
+  if(!ok){const parts=refusal(v.detail);throw Object.assign(Error(parts.map(p=>typeof p==='string'?p:p.textContent).join('')),{status,parts})}
   return v;
 }
+// QA-1 (contract §6, §9.6): a 422 from request validation arrives as a list. Each entry is shown with the screen's own
+// name for the field and the server's reason (data, never translated). Nothing on the page is marked, so the words never
+// say "highlighted".
+const FIELD={slot_id:'Time id',physician_id:'Doctor',starts_at:'Starts (Manila)',fee_php:'Fee (₱, optional)',weekdays:'Clinic days',
+  start:'Starts (Manila)',end:'Ends (same day)',slot_minutes:'Minutes per patient',capacity:'Numbers per day',walk_in_reserve:'Kept for walk-ins',
+  opens_at:'Numbers open the day before at',requirements:'What to bring (shown to patients)',date:'Date (Manila)',reason_code:'Reason (the patient sees it)',
+  from:'Next N days (today included, up to 28)',to:'Next N days (today included, up to 28)',current:'Temporary password',new:'New password'};
+function refusal(detail){
+  if(typeof detail==='string')return [detail];
+  const list=Array.isArray(detail)?detail.filter(d=>d&&typeof d.msg==='string'):[];
+  if(!list.length)return ['The server refused this request. Nothing was changed.'];
+  const parts=['Refused.'];
+  for(const d of list.slice(0,3)){
+    const k=(Array.isArray(d.loc)?d.loc:[]).filter(x=>typeof x==='string'&&Object.prototype.hasOwnProperty.call(FIELD,x)).pop();
+    parts.push(' ',k?FIELD[k]:'A value',': ',D(d.msg),'.');
+  }
+  return parts;
+}
 let msgSeq=0;
-function message(t,err=false){msgSeq++;$('msg').textContent=t;$('msg').className=err?'err':''}
+function message(t,err=false){msgSeq++;if(Array.isArray(t))$('msg').replaceChildren(...t);else $('msg').textContent=t;$('msg').className=err?'err':''}
 function action(ctx,text,fn,disabled=false,label){
   const b=el('button',text);b.type='button';b.disabled=disabled;if(label)b.setAttribute('aria-label',label);
   b.onclick=async()=>{
     if(!current(ctx)||b.disabled)return;
     b.disabled=true;S.inFlight++;
     try{const done=await fn();if(current(ctx)){await show(S.tab);message(typeof done==='string'?done:'Updated.');if(!b.isConnected)$('msg').focus()}}
-    catch(e){if(current(ctx)&&!(e instanceof SignedOut)){message(e.message,true);b.disabled=false}}
+    catch(e){if(current(ctx)&&!(e instanceof SignedOut)){message(e.parts||e.message,true);b.disabled=false}}
     finally{S.inFlight--}
   };
   return b;
@@ -103,9 +124,11 @@ function showSignIn(){
   screen('signin');$('persona-form').hidden=!S.personas;$('passcode-wrap').hidden=S.authMode!=='hosted';
 }
 function whoLine(v){
-  const name=v.name||PERSONA_NAMES[v.persona];
+  // QA-8: a demo persona is a shared demo sign-in, never "your account"; a hospital-made account shows its own name.
+  const name=v.name||PERSONA_NAMES[v.persona],demo=!v.account;
   const kind=v.scope==='hospital'?'Appointments desk, whole hospital':v.scope==='doctors'?"Doctor's secretary":v.role==='doctor'?'Doctor':cap(v.role);
-  return ['Signed in as',' ',name?D(name):'your account','. ',kind,v.tenant?' · ':'',v.tenant?D(v.tenant):''];
+  const who=name?D(name):demo?'a demo sign-in account':'a hospital account';
+  return ['Signed in as',' ',who,'. ',kind,v.tenant?' · ':'',v.tenant?D(v.tenant):'',...(name&&demo?[' · ','Demo sign-in account']:[])];
 }
 async function adopt(v){
   ++S.gen;S.session=v;clearWorkspace();S.tab='bookings';   // every sign-in starts on the bookings list
@@ -161,6 +184,7 @@ const DESK_STATE={held:'Patient is still booking (2-minute hold)',requested:'Req
 const VISIT={arrived:'Arrived — checked in at the desk',seen:'Seen by the doctor',no_show:'Did not attend'};
 const VISIT_NEXT={'':['arrived','seen','no_show'],arrived:['seen'],no_show:['arrived','seen'],seen:[]};
 const VISIT_BUTTON={arrived:'Arrived',seen:'Seen',no_show:'No-show'};
+const VISIT_ENDED=['seen','no_show'];   // a visit with one of these is history; `arrived` is not
 const CANCEL_WORDS={doctor_unavailable:'the doctor is not available',clinic_closed:'the clinic is closed',hospital_emergency:'a hospital emergency',holiday:'a holiday',other:'a hospital scheduling change'};
 // THE place a patient is drawn. Name: whenever the server sent one (it decides which states). Number: scope `doctors` only.
 function patientLines(b){
@@ -219,7 +243,8 @@ function renderBookings(ctx,rows){
   pick.onchange=()=>{S.doctor=pick.value;renderBookings(ctx,rows)};
   $('bookings-filter').replaceChildren(...(isDoctor()?[]:[field('Doctor',pick)]));
   const mine=rows.filter(b=>!S.doctor||b.physician===S.doctor);
-  const live=mine.filter(b=>LIVE.includes(b.state)&&!b.attendance).sort(bySoonest),done=mine.filter(b=>!live.includes(b));
+  // QA-3 (§4a): an Arrived patient is in the waiting room, still the desk's work until Seen or No-show ends the visit.
+  const live=mine.filter(b=>LIVE.includes(b.state)&&!VISIT_ENDED.includes(b.attendance)).sort(bySoonest),done=mine.filter(b=>!live.includes(b));
   if(!live.length)box.append(el('p',isDoctor()?'No upcoming bookings with you.':S.scope.scope==='doctors'?'No upcoming bookings for your doctors.':'No upcoming bookings.'));
   let lastDay=null;   // the day list: upcoming bookings under one heading per Manila day
   for(const b of live){
@@ -255,22 +280,27 @@ function preview(ctx,text,label,body,send,goText,goLabel,goFn){
     if(!current(ctx))return;reset();const mine=st.rev;
     let input;try{input=body()}catch(e){out.textContent=e.message;return}
     try{const r=await send(input);if(current(ctx)&&mine===st.rev){out.textContent=r.text;st.body=r.ok?input:null;go.disabled=!r.ok}}
-    catch(e){if(current(ctx)&&mine===st.rev)out.textContent=e.message}
+    catch(e){if(current(ctx)&&mine===st.rev)out.replaceChildren(...(e.parts||[e.message]))}
   };
   return {nodes:[b,go,out],reset};
 }
+// QA-2: the time id's pattern. Chromium compiles `pattern` with the `v` flag, where a bare '-' at the end of a class is an
+// error that silently turns the check off; the escaped hyphen is valid with and without `v`. The same string is the
+// screen's own check before sending (§9.6), so the two never disagree.
+const TIME_ID='[a-z0-9\\-]+';
 function scheduleForm(ctx){
   const f=$('schedule-form');f.replaceChildren();
   const docs=doctorOptions(),slot=S.edit;
   if(!docs.length){f.append(el('p',S.scope.scope==='doctors'?'No active doctors are assigned to you. Ask your hospital admin.':'No active doctors on your hospital roster. Ask your hospital admin to add one.'));return}
-  const id=input('text',slot?slot.id:'',{maxlength:'80',pattern:'[a-z0-9-]+'});id.disabled=!!slot;
+  const id=input('text',slot?slot.id:'',{maxlength:'80',pattern:TIME_ID});id.disabled=!!slot;
   const doc=dataSelect(select(docs,slot?slot.physician_id:undefined));
   const start=input('datetime-local',slot?manilaInput(slot.starts_at):'');
   const price=input('number',slot&&slot.fee_php!=null?String(slot.fee_php):'',{min:'0',max:'1000000'});
   f.append(slot?line('h3',null,'Edit time',' ',D(slot.id)):el('h3','Publish a new time'),el('p','Time id: lower-case letters, digits and hyphens. Times are Manila time. Leave the fee blank if it is not known.'),
     field('Time id',id),field('Doctor',doc),field('Starts (Manila)',start),field('Fee (₱, optional)',price),
     action(ctx,slot?'Save changes':'Publish',async()=>{
-      if(!id.value)throw Error('Enter a time id.');if(!start.value)throw Error('Choose a start time.');
+      if(!id.value)throw Error('Enter a time id.');
+      if(!new RegExp('^(?:'+TIME_ID+')$').test(id.value))throw Error('Time id: use lower-case letters, digits and hyphens only.');if(!start.value)throw Error('Choose a start time.');
       await req(ctx,'/staff/slots/'+encodeURIComponent(id.value),'PUT',{physician_id:doc.value,starts_at:start.value+':00+08:00',fee_php:price.value===''?null:Number(price.value)});
       S.edit=null;return slot?'Saved. Patients see the change now.':'Published. Patients can book this time now.'}));
   if(slot){const c=el('button','Cancel edit','secondary');c.type='button';c.onclick=()=>{if(current(ctx)){S.edit=null;scheduleForm(ctx)}};f.append(c)}
@@ -396,6 +426,7 @@ async function loadSchedule(ctx){
 /* ---- OPD desk (§15): numbers and references only, never who holds a number ---- */
 const TICKET_STATE={waiting:'waiting',called:'called',done:'seen',no_show:'absent',cancelled:'cancelled'};
 const TICKET_ACT={waiting:[['call','Call'],['cancel','Cancel']],called:[['done','Seen'],['no_show','Absent']]};
+const TICKET_DONE={call:'called',cancel:'cancelled',done:'seen',no_show:'marked absent'};   // QA-5: what happened, not the button
 const pendingKeys=new Map();
 async function issueOnce(kind,clinic,date,send){   // a retry after a lost reply reuses the key, so no second number is issued
   const k=kind+'|'+clinic+'|'+date;if(!pendingKeys.has(k))pendingKeys.set(k,crypto.randomUUID());
@@ -448,7 +479,7 @@ function renderDesk(ctx,q){
   ops.append(action(ctx,'Give a walk-in number',async()=>{
       const t=await issueOnce('walk_in',c.id,c.date,key=>req(ctx,'/staff/queue/walk_in','POST',{clinic_id:c.id,date:c.date,idempotency_key:key}));
       return 'Walk-in number '+t.ticket_no+'. Write it down for the patient (reference '+t.reference+').'},!c.runs||c.closed||q.walk_in_room<=0),
-    action(ctx,'Close numbers for this day',async()=>{await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/close?date='+c.date,'POST');return 'Closed. Patients now see "Full" for this day.'},c.closed||!c.runs));
+    action(ctx,'Close numbers for this day',async()=>{await req(ctx,'/staff/queue/clinics/'+encodeURIComponent(c.id)+'/close?date='+c.date,'POST');return 'Numbers closed for this day. Patients now see: "Closed by the hospital for this day: no numbers, including walk-ins. Do not travel for this clinic." Numbers already given are still called.'},c.closed||!c.runs));
   box.append(ops,clinicSettings(ctx,c),cancelClinicDay(ctx,c));
 }
 function renderNumbers(ctx,q){
@@ -459,7 +490,7 @@ function renderNumbers(ctx,q){
   for(const t of q.tickets){   // number, source, state and reference: never a name, phone or reason (§2.7)
     const row=el('article',null,'item'),acts=el('div',null,'ops');
     row.append(el('p','Number '+t.ticket_no+' · '+(t.source==='walk_in'?'walk-in':'app')+' · '+(TICKET_STATE[t.state]||t.state)+' · reference '+t.reference));
-    for(const [a,label] of TICKET_ACT[t.state]||[])acts.append(action(ctx,label,async()=>{await req(ctx,'/staff/queue/tickets/'+encodeURIComponent(t.id)+'/'+a,'POST');return 'Number '+t.ticket_no+': '+label.toLowerCase()+'.'},false,label+' number '+t.ticket_no));
+    for(const [a,label] of TICKET_ACT[t.state]||[])acts.append(action(ctx,label,async()=>{await req(ctx,'/staff/queue/tickets/'+encodeURIComponent(t.id)+'/'+a,'POST');return 'Number '+t.ticket_no+' '+TICKET_DONE[a]+'.'},false,label+' number '+t.ticket_no));
     row.append(acts);list.append(row);
   }
 }

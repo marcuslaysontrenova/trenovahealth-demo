@@ -11,6 +11,11 @@
   const FIL = {
     // ---- Page, header and sign-in
     'TrenovaHealth · Appointments': 'TrenovaHealth · Mga appointment',
+    // TH-D8-L5 (DA-310): these were in the shared table; it now holds the patient app's words only.
+    'Bookings': 'Mga booking',
+    'Schedule': 'Iskedyul',
+    'Confirm': 'Kumpirmahin',
+    'Decline': 'Tanggihan',
     'TrenovaHealth Appointments': 'TrenovaHealth Appointments',
     "For doctors' secretaries and appointments desks": 'Para sa mga sekretarya ng doktor at appointments desk',
     'Local synthetic demo.': 'Lokal na synthetic demo.',
@@ -33,15 +38,17 @@
     'This is the appointments app': 'Ito ang appointments app',
     "This app is for doctors' secretaries and appointments desks.": 'Ang app na ito ay para sa mga sekretarya ng doktor at appointments desk.',
     'Patients book and manage their own appointments in the patient app.': 'Sa patient app nagbo-book at namamahala ng sariling appointment ang mga pasyente.',
-    'Hospital admins manage doctors, accounts and settings in the hospital portal.': 'Sa hospital portal pinamamahalaan ng mga hospital admin ang mga doktor, account at setting.',
+    'Hospital admins manage doctors, accounts and settings in the hospital admin app.': 'Sa app ng admin ng ospital pinamamahalaan ng mga hospital admin ang mga doktor, account at setting.',
     'Doctors see their own patients and times in the hospital portal.': 'Sa hospital portal nakikita ng mga doktor ang sarili nilang pasyente at oras.',
     'Your account uses another TrenovaHealth app.': 'Ibang TrenovaHealth app ang gamit ng iyong account.',
     'Open the patient app': 'Buksan ang patient app',
-    'Open the hospital portal': 'Buksan ang hospital portal',
+    'Open the hospital admin app': 'Buksan ang app ng admin ng ospital',
     'Open TrenovaHealth': 'Buksan ang TrenovaHealth',
     'Open your app': 'Buksan ang iyong app',
     'Signed in as': 'Naka-sign in bilang',
-    'your account': 'ang iyong account',
+    'Demo sign-in account': 'Demo account para sa pag-sign in',
+    'a demo sign-in account': 'isang demo account para sa pag-sign in',
+    'a hospital account': 'isang account ng ospital',
     'Appointments desk, whole hospital': 'Appointments desk, buong ospital',
     "Doctor's secretary": 'Sekretarya ng doktor',
     'Appointments app': 'Appointments app',
@@ -70,7 +77,11 @@
     'All of this hospital\'s bookings. You see the patient\'s name on confirmed visits only, to check them in; never their number. Each view is logged.':
       'Lahat ng booking ng ospital na ito. Nakikita mo ang pangalan ng pasyente sa kumpirmadong pagbisita lamang, para ma-check in sila; hindi kailanman ang kanilang numero. Naitatala ang bawat pagtingin.',
     'Doctor': 'Doktor',
-    'Please check the values and try again.': 'Pakisuri ang mga value at subukan ulit.',
+    // QA-1: a validation refusal names the field; the server's reason after it is data and stays as sent
+    'Refused.': 'Tinanggihan.',
+    'A value': 'Isang value',
+    'The server refused this request. Nothing was changed.': 'Tinanggihan ng server ang request na ito. Walang binago.',
+    'Time id: use lower-case letters, digits and hyphens only.': 'Time id: maliliit na titik, numero at gitling lamang ang gamitin.',
     'All doctors': 'Lahat ng doktor',
     'All my doctors': 'Lahat ng aking doktor',
     'Doctor not listed': 'Hindi nakalista ang doktor',
@@ -196,7 +207,8 @@
     'Day': 'Araw',
     'Give a walk-in number': 'Magbigay ng walk-in na numero',
     'Close numbers for this day': 'Isara ang mga numero para sa araw na ito',
-    'Closed. Patients now see "Full" for this day.': 'Sarado na. "Puno na" ang nakikita ng mga pasyente para sa araw na ito.',
+    'Numbers closed for this day. Patients now see: "Closed by the hospital for this day: no numbers, including walk-ins. Do not travel for this clinic." Numbers already given are still called.':
+      'Sarado na ang mga numero para sa araw na ito. Ito ang nakikita ng mga pasyente: "Isinara ng ospital para sa araw na ito: walang numero, kasama ang para sa walk-in. Huwag bumiyahe para sa klinikang ito." Tatawagin pa rin ang mga numerong naibigay na.',
     'Clinic settings and what to bring': 'Setting ng clinic at mga dadalhin',
     'Days the clinic runs': 'Mga araw na bukas ang clinic',
     'Numbers per day': 'Numero bawat araw',
@@ -262,7 +274,8 @@
     [RX('Number ' + N + ' · (walk-in|app) · (waiting|called|seen|absent|cancelled) · reference (\\S+)'),
       (m, k, src, st, ref) => 'Numero ' + k + ' · ' + (src === 'app' ? 'app' : 'walk-in') + ' · ' + TICKETS[st] + ' · reference no. ' + ref],
     [RX('(Call|Cancel|Seen|Absent) number ' + N), (m, a, k) => ACTS[a] + ' · numero ' + k],
-    [RX('Number ' + N + ': (call|cancel|seen|absent)\\.'), (m, k, a) => 'Numero ' + k + ': ' + ACTS[a.charAt(0).toUpperCase() + a.slice(1)].toLowerCase() + '.'],
+    // QA-5: the desk is told what happened to the number, in the past tense
+    [RX('Number ' + N + ' (called|cancelled|seen|marked absent)\\.'), (m, k, a) => ({called: 'Natawag', cancelled: 'Kinansela', seen: 'Natingnan na', 'marked absent': 'Minarkahang wala'})[a] + ' ang numero ' + k + '.'],
   );
   // Draw the page again in Filipino if it is on: this file loads after the shared one already translated the page.
   if (I.setLang && I.lang === 'fil') I.setLang('fil', false);

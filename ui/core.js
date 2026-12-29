@@ -35,11 +35,15 @@ let signinSeq=0, signinChain=Promise.resolve();
 // DA-211: every demo persona has its name here (the hospital personas' names are in desk.js, DA-274), so no one reads "Signed in as your account".
 const PERSONA_NAMES={'patient-a':'Patient A','patient-b':'Patient B'};
 const current=ctx=>ctx.generation===generation&&session!==null&&ctx.persona===session.persona;
+// ADR-0004 D7 (TH-D8-L5, DA-312): each app has its own session. The page names its app on <html data-app> and every API
+// call says so (X-TH-App), so the server reads only that app's cookie and admits only that app's roles. A patient and a
+// hospital account in one browser no longer sign each other out. No name (a test without a page): no header.
+const TH_APP=(typeof document!=='undefined'&&document.documentElement&&document.documentElement.getAttribute&&document.documentElement.getAttribute('data-app'))||null;
 async function call(path,method='GET',body,expect){
   // same-origin fetch sends the HttpOnly cookie, which is the identity. X-Session-Persona is only this
   // tab's *expectation*: if another tab signed in as someone else, the server refuses (§2.4) instead of
   // acting as the other persona. The passcode only ever travels in the POST /session body.
-  const headers={'Content-Type':'application/json',...(expect?{'X-Session-Persona':expect}:{})};
+  const headers={'Content-Type':'application/json',...(TH_APP?{'X-TH-App':TH_APP}:{}),...(expect?{'X-Session-Persona':expect}:{})};
   const r=await fetch(path,{method,credentials:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})});
   let v={};try{v=await r.json()}catch(e){}
   return {status:r.status,ok:r.ok,v};
@@ -47,12 +51,43 @@ async function call(path,method='GET',body,expect){
 class SignedOut extends Error{}
 async function req(ctx,path,method='GET',body){
   const {status,ok,v}=await call(path,method,body,ctx.persona);
-  if(status===401){if(current(ctx))signedOut((typeof v.detail==='string'?v.detail+'. ':'')+'Signed out — sign in again.');throw new SignedOut('Signed out — sign in again.')}
+  if(status===401){if(current(ctx))signedOut(signedOutText(v.detail));throw new SignedOut('Signed out — sign in again.')}
   // The status tells a server refusal (the request was answered) from a lost response (fetch threw: no status).
-  if(!ok)throw Object.assign(Error(typeof v.detail==='string'?v.detail:'Please check the highlighted values and try again.'),{status});
+  if(!ok)throw Object.assign(Error(refusalText(v.detail)),{status});
   return v;
 }
-function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new','delete-password','delete-confirm'])$(id).value=''}
+// QA-11 (#151): the server's reason once; when it already says to sign in again, the page adds nothing.
+function signedOutText(detail){
+  if(typeof detail!=='string'||!detail.trim())return 'Signed out — sign in again.';
+  const d=detail.trim().replace(/[.]$/,'');
+  return /sign in again/i.test(d)?d+'.':d+'. Signed out — sign in again.';
+}
+// QA-1 (#151): a refusal in the server's words. A 422 from request validation is a list of {loc, msg}: each problem is
+// named by its field ("confirm window hours: Input should be …"). Nothing on the page is marked, so it never says
+// "highlighted".
+function refusalText(detail){
+  if(typeof detail==='string'&&detail.trim())return detail;
+  if(Array.isArray(detail)){
+    const seen=new Set(),parts=[];
+    for(const d of detail){
+      if(!d||typeof d.msg!=='string')continue;
+      const loc=Array.isArray(d.loc)?d.loc.filter(x=>typeof x==='string'&&x!=='body'&&x!=='query'&&x!=='path'):[];
+      const field=loc.length?String(loc[loc.length-1]).replace(/_/g,' '):'';
+      const line=(field?field+': ':'')+d.msg;
+      if(!seen.has(line)){seen.add(line);parts.push(line)}
+    }
+    if(parts.length)return 'Not saved. Check '+parts.join('; ')+'.';
+  }
+  return 'The server refused these values. Check them and try again.';
+}
+// QA-8 (#151): who is signed in, by name. A demo persona the page has no name for shows its id, never "your account",
+// which is kept for a real account (acct:…) that has no name.
+function whoName(s){
+  if(s.name)return s.name;
+  if(PERSONA_NAMES[s.persona])return PERSONA_NAMES[s.persona];
+  return String(s.persona||'').startsWith('acct:')||!s.persona?'your account':s.persona;
+}
+function clearPasswords(){for(const id of ['passcode','acct-password','reg-password','pw-current','pw-new','delete-password','delete-confirm']){const n=$(id);if(n)n.value=''}}   // the portal has no registration or delete form (DA-311)
 function signedOut(text){
   ++generation;session=null;showWho();clearWorkspace('Sign in to see this.');message(text,true);
 }
@@ -172,10 +207,14 @@ function initTheme(){
   if(!t)t=typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';setTheme(t)})();
 $('theme').onclick=()=>{const t=root&&root.getAttribute&&root.getAttribute('data-theme')==='dark'?'light':'dark';setTheme(t);try{store&&store.setItem('th-theme',t)}catch(e){}};
 }
-function loadLanguage(){
+function loadLanguage(...more){
 // §21 Language (G4): the Filipino table loads beside the app from the site root (both doors). English needs nothing
-// from it; if it fails to load, the language control stays hidden and the page stays in English.
-if(loc&&typeof document!=='undefined'&&document.head&&document.createElement){const s=document.createElement('script');s.src=siteRoot(loc.pathname)+'i18n_fil.js';document.head.append(s)}
+// from it; if it fails to load, the language control stays hidden and the page stays in English. `more`: an app's own
+// rows (paths from the site root), added to the table after it, in order (DA-310: the hospital rows are the hospital
+// pages' own file, so the patient app loads no hospital wording).
+if(loc&&typeof document!=='undefined'&&document.head&&document.createElement){
+  for(const f of ['i18n_fil.js',...more]){const s=document.createElement('script');s.src=siteRoot(loc.pathname)+f;s.async=false;document.head.append(s)}
+}
 }
 function initEmergency(){
 // Emergency panel: Escape closes it and returns focus to its button. It sends nothing (SERVICE_PROTOCOLS.md §3.1).

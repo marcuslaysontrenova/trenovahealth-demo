@@ -21,6 +21,7 @@
     'patient app': 'app ng pasyente',
     ". Appointments desks, doctors' secretaries and doctors use the": '. Ginagamit ng mga appointments desk, mga sekretarya ng doktor at mga doktor ang',
     'hospital portal': 'hospital portal',
+    'appointments app': 'app ng mga appointment',
     'Sign in with your admin account': 'Mag-sign in gamit ang iyong admin account',
     'Sign in with your admin account.': 'Mag-sign in gamit ang iyong admin account.',
     'Your admin account': 'Ang iyong admin account',
@@ -54,6 +55,7 @@
     'OPD clinics': 'Mga OPD clinic',
     'Booking settings': 'Mga setting ng booking',
     'Reports': 'Mga ulat',
+    'Staff accounts': 'Mga account ng staff',   // TH-D8-L5 (DA-310): was in the shared table, which now holds the patient app's words only
     'Go to Hospital': 'Pumunta sa Ospital',
     'Go to Services': 'Pumunta sa Mga serbisyo',
     'Go to Doctors': 'Pumunta sa Mga doktor',
