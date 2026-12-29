@@ -50,11 +50,16 @@ function showWho(){
 }
 function adminAccountForms(){
   const acct=!!(session&&session.account)&&ADMIN_ONLY(session),forced=acct&&!!session.must_change_password;
-  $('acct-panel').hidden=!!session&&!!session.account;
+  // Walkthrough step 40 (RC-9): once signed in, the sign-in parts are gone (heading, note, demo sign-in, account fold);
+  // the page keeps who is signed in, Sign out and, for an account, the password form. Signed out, they come back.
+  const signedIn=!!session,personas=demoPersonas&&!signedIn;
+  $('signin-h').hidden=$('signin-note').hidden=signedIn;
+  $('acct-panel').hidden=signedIn;
   $('pw-form').hidden=!acct;
   $('pw-h').textContent=forced?'Set your own password to continue':'Change your password';
   $('pw-note').textContent=forced?'Your temporary password must be replaced before you continue; only you should know your password.':'Other devices signed in to this account are signed out.';
-  $('persona').disabled=!demoPersonas;$('signin').hidden=!demoPersonas;$('persona-l').hidden=!demoPersonas;$('persona').hidden=!demoPersonas;
+  $('persona').disabled=!demoPersonas;$('signin').hidden=!personas;$('persona-l').hidden=!personas;$('persona').hidden=!personas;
+  $('passcode-wrap').hidden=!personas||authMode!=='hosted';
 }
 function adminPrompt(){return demoPersonas?(authMode==='hosted'?'Enter the demo passcode, choose your hospital and Sign in, or sign in with your account.':'Choose your hospital and Sign in, or sign in with your admin account.'):'Sign in with your admin account.'}
 async function refresh(done=''){
@@ -548,7 +553,6 @@ async function adminStart(){
   const seq=signinSeq;
   showWho();clearWorkspace('');
   try{const h=await call('/health');if(h.ok&&h.v.auth_mode){authMode=h.v.auth_mode;demoPersonas=h.v.demo_personas!==false}}catch(e){}
-  $('passcode-wrap').hidden=authMode!=='hosted'||!demoPersonas;
   if(!demoPersonas)$('acct-panel').open=true;
   adminAccountForms();
   if(seq!==signinSeq)return;

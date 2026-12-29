@@ -131,19 +131,36 @@ async function adopt(v){
   if(v.must_change_password){screen('password');$('pw-current').focus();return}
   screen('workspace');await show(S.tab);
 }
-async function signIn(body){
+// Codex P2 on #158: session changes run one at a time and only the latest one asked for is sent, exactly as the shared
+// core's startSignIn()/signOut() do (app/ui/core.js; this app is standalone, so it keeps its own copy of that lifecycle).
+// A late answer to an earlier choice is dropped, and because the earlier request finished before the later one was sent,
+// its Set-Cookie can never replace the later session: a generation check alone could not prevent that.
+let signinSeq=0,signinChain=Promise.resolve();
+function signIn(body){
+  const seq=++signinSeq;
   ++S.gen;S.session=null;clearWorkspace();message('Signing in…');
   for(const id of ['passcode','acct-password'])$(id).value='';
-  try{
+  signinChain=signinChain.then(async()=>{
+    if(seq!==signinSeq)return;   // replaced by a later choice before it was sent: never sent
     const {ok,v}=await call('/session','POST',body);
+    if(seq!==signinSeq)return;   // superseded while in flight: the later choice is sent next and its cookie wins
     if(!ok){signedOut(typeof v.detail==='string'?v.detail:'Sign-in failed.');return}
-    $('acct-login').value='';message('');await adopt(v);
-  }catch(e){signedOut('Sign-in failed. Check the connection and try again.')}
+    $('acct-login').value='';message('');
+    adopt(v);   // not awaited: a slow load for one sign-in must never hold up the next
+  }).catch(()=>{if(seq===signinSeq)signedOut('Sign-in failed. Check the connection and try again.')});
+  return signinChain;
 }
-async function signOut(){
+function signOut(){
+  // Same ordered lifecycle: the workspace is gone at once, and a later sign-in waits for this DELETE, so a slow
+  // sign-out can never clear the session chosen after it.
+  const seq=++signinSeq;
   ++S.gen;S.session=null;clearWorkspace();showSignIn();message('Signing out…');
-  const {ok}=await call('/session','DELETE').catch(()=>({ok:false}));
-  message(ok?'Signed out.':'Sign-out could not be confirmed by the server; sign in again to continue.',!ok);
+  signinChain=signinChain.then(async()=>{
+    const {ok}=await call('/session','DELETE').catch(()=>({ok:false}));
+    if(seq!==signinSeq)return;
+    message(ok?'Signed out.':'Sign-out could not be confirmed by the server; sign in again to continue.',!ok);
+  });
+  return signinChain;
 }
 
 /* ---- Tabs ---- */
@@ -528,8 +545,10 @@ async function start(){
   await resume();
 }
 async function resume(){   // the public demo build skips this: it opens on the sign-in screen without starting the runtime
+  const seq=signinSeq;   // a sign-in chosen while this page was still loading wins over the session it found
   try{const {v}=await call('/health');S.authMode=v.auth_mode||'local';S.personas=v.demo_personas!==false}catch(e){}
   const {ok,v}=await call('/session').catch(()=>({ok:false,v:{}}));
+  if(seq!==signinSeq)return;
   if(ok&&v&&v.role)await adopt(v);else showSignIn();
 }
 if(typeof window!=='undefined'){wire();showSignIn()}   // public demo: no runtime until the visitor acts
